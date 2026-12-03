@@ -1,0 +1,15 @@
+data/
+__pycache__/
+*.pyc
+
+tools/ffmpeg/
+tools/DVDStyler/
+tools/tsMuxeR/
+tools/*.novo/
+build/
+dist/
+.venv-build/
+*.spec.bak
+portable.txt
+filmes/*
+!filmes/LEIA-ME.txt
