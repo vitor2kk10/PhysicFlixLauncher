@@ -1,0 +1,9 @@
+O instalar.bat (ou Configurações > Ferramentas > Instalar o que falta) preenche esta pasta sozinho:
+
+  tools/ffmpeg/bin/   ffmpeg.exe, ffprobe.exe       ffmpeg 8.0 full (GyanD/codexffmpeg)     GPLv3
+  tools/DVDStyler/bin dvdauthor, spumux, mkisofs    DVDStyler 3.0.3 (SourceForge)           GPLv2
+  tools/tsMuxeR/      tsMuxeR.exe                   tsMuxeR 2.7.0 (justdan96/tsMuxer)       Apache 2.0
+
+Os downloads são conferidos por SHA-256. Para desinstalar, apague a subpasta.
+Também dá para colocar os .exe direto aqui, à mão. O makemkvcon é opcional: o
+PhysicFlix acha a instalação padrão do MakeMKV.

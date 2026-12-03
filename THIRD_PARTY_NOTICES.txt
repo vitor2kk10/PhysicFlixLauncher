@@ -1,0 +1,18 @@
+PhysicFlix usa os seguintes componentes de terceiros.
+
+Incluídos no app (dentro do instalador):
+  Python             PSF License                https://www.python.org
+  pywebview          BSD-3-Clause               https://github.com/r0x0r/pywebview
+  pythonnet          MIT                        https://github.com/pythonnet/pythonnet
+  Pillow             MIT-CMU (HPND)             https://python-pillow.org
+  Microsoft WebView2 Loader  licença da Microsoft  https://developer.microsoft.com/microsoft-edge/webview2/
+
+Baixados no seu PC na primeira vez, direto das fontes oficiais (não vêm dentro do instalador):
+  ffmpeg / ffprobe   GPLv3      build de Gyan Doshi  https://github.com/GyanD/codexffmpeg  (código: https://ffmpeg.org)
+  dvdauthor, spumux  GPLv2      via DVDStyler 3.0.3  https://www.dvdstyler.org  (código: https://sourceforge.net/projects/dvdstyler/)
+  mkisofs (cdrtools) GPLv2/CDDL via DVDStyler 3.0.3
+  tsMuxeR            Apache 2.0                      https://github.com/justdan96/tsMuxer
+
+Usados se você já tiver instalado: VLC (GPLv2), MakeMKV (licença própria).
+Dados de filmes e séries: The Movie Database (TMDB). Este produto usa a API do TMDB,
+mas não é endossado nem certificado pelo TMDB.
