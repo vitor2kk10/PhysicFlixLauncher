@@ -32,7 +32,8 @@ def find_vlc():
     exe = shutil.which("vlc")
     if exe:
         return exe
-    for p in _WIN_PATHS:
+    portable = os.path.join(config.TOOLS_DIR, "VLC", "vlc.exe")  # baixado pelo instalador automático
+    for p in _WIN_PATHS + (portable,):
         if os.path.isfile(p):
             return p
     mac = "/Applications/VLC.app/Contents/MacOS/VLC"

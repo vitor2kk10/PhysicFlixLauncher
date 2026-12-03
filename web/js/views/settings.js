@@ -2,6 +2,7 @@
 import { must, native } from "../api.js";
 import { refresh, store } from "../store.js";
 import { $, $$, esc, fail, icon, modal, toast } from "../ui.js";
+import { mountNetwork, mountSetup, mountStartup, mountUpdates } from "./system.js";
 
 export async function openSettings(opts = {}) {
   const info = await must("app_info").catch(fail);
@@ -9,7 +10,10 @@ export async function openSettings(opts = {}) {
   const S = info.settings;
   let folders = [...(S.movie_folders || [])];
   const m = modal(`<h2>Configurações</h2>
-    <p class="lead">PhysicFlix ${esc(info.version)}</p>
+    <div class="set-top"><p class="lead">PhysicFlix ${esc(info.version_label || info.version)}</p>
+      ${opts.onWizard ? `<button class="btn btn-glass btn-sm" data-wizard>${icon("sparkle")} Primeiros passos</button>` : ""}</div>
+    <nav class="set-jump">${[["folders", "Pastas"], ["tools", "Programas"], ["network", "Rede"], ["startup", "Inicialização"], ["updates", "Atualizações"]]
+      .map(([k, l]) => `<button class="pill" data-jump="${k}">${l}</button>`).join("")}</nav>
     <div class="form-grid">
       <label class="field full">Chave da API do TMDB (v3)
         <input class="input" name="tmdb_api_key" value="${esc(S.tmdb_api_key)}" placeholder="cole a chave aqui">
@@ -17,18 +21,18 @@ export async function openSettings(opts = {}) {
       <label class="field full">VLC (opcional, se não for achado sozinho)
         <div class="search-row"><input class="input" name="vlc_path" value="${esc(S.vlc_path)}" placeholder="${esc(info.vlc || "C:\\Program Files\\VideoLAN\\VLC\\vlc.exe")}">
         ${native.ready ? `<button class="btn btn-glass btn-sm" data-pick-vlc>Escolher…</button>` : ""}</div>
-        <span class="hint">${info.vlc ? `Usando: ${esc(info.vlc)}` : "VLC não encontrado. Instale em videolan.org."}</span></label>
+        <span class="hint">${info.vlc ? `Usando: ${esc(info.vlc)}` : "VLC não encontrado. Instale pelo botão em Programas, logo abaixo."}</span></label>
     </div>
 
-    <div class="section-title">Pastas de filmes e séries<span class="line"></span></div>
-    <p class="hint">Vídeos, ISOs e cópias de disco (VIDEO_TS/BDMV) nessas pastas entram no acervo. Nomes como “Filme (2010).mkv” ou “Série S01E02.mkv” são reconhecidos sozinhos.</p>
+    <div class="section-title" data-sec="folders">Pastas de filmes e séries<span class="line"></span></div>
+    <p class="hint">Vídeos, ISOs e cópias de disco (VIDEO_TS/BDMV) nessas pastas entram no acervo. Nomes como “Filme (2010).mkv” ou “Série S01E02.mkv” são reconhecidos sozinhos. Pastas de outro PC da rede também valem: digite o endereço, ex.: \\\\SALA\\Filmes.</p>
     <div class="file-list" data-folders></div>
-    <div class="search-row" style="margin-top:10px"><input class="input" data-new-folder placeholder="D:\\Filmes">
+    <div class="search-row" style="margin-top:10px"><input class="input" data-new-folder placeholder="D:\\Filmes  ou  \\\\OUTRO-PC\\Filmes">
       ${native.ready ? `<button class="btn btn-glass btn-sm" data-pick-folder>Escolher…</button>` : ""}
       <button class="btn btn-glass btn-sm" data-add-folder>${icon("plus")} Adicionar</button></div>
     <div style="display:flex;gap:10px;align-items:center;margin-top:12px"><button class="btn btn-glass btn-sm" data-scan-local>${icon("refresh")} Escanear pastas agora</button><span class="hint" data-scan-status></span></div>
 
-    <div class="section-title">Ferramentas (extração e criação de discos)<span class="line"></span></div>
+    <div class="section-title" data-sec="tools">Programas: VLC e ferramentas de disco<span class="line"></span></div>
     <div class="setup-box" data-setup></div>
     <div class="file-list" data-tools><div class="loading"><span class="spinner"></span></div></div>
     <div class="form-grid" style="margin-top:10px">
@@ -41,6 +45,15 @@ export async function openSettings(opts = {}) {
         ${native.ready ? `<button class="btn btn-glass btn-sm" data-pick-mkv>Escolher…</button>` : ""}</div></label>
     </div>
 
+    <div class="section-title" data-sec="network">Filmes na rede<span class="line"></span></div>
+    <div class="net-box" data-net></div>
+
+    <div class="section-title" data-sec="startup">Inicialização<span class="line"></span></div>
+    <div class="opts" data-startup></div>
+
+    <div class="section-title" data-sec="updates">Atualizações<span class="line"></span></div>
+    <div class="opts upd-box" data-updates></div>
+
     <div class="section-title">Acervo antigo<span class="line"></span></div>
     <p class="hint">${info.legacy_import?.ok ? `Na primeira abertura foram importados ${info.legacy_import.discs} discos e ${info.legacy_import.series} séries da versão antiga.` : "Importe o acervo.db da versão anterior (o arquivo original não é alterado)."}</p>
     <div class="search-row" style="margin-top:10px"><input class="input" data-legacy placeholder="caminho do acervo.db (vazio = procurar ao lado)">
@@ -48,12 +61,19 @@ export async function openSettings(opts = {}) {
       <button class="btn btn-glass btn-sm" data-import>${icon("upload")} Importar</button></div>
     <div class="foot"><button class="btn btn-ghost" data-cancel>Fechar</button><button class="btn btn-primary" data-save>Salvar</button></div>`, { onClose: opts.onClose });
   const s = m.sheet;
-  if (opts.focus === "tools") setTimeout(() => $("[data-setup]", s)?.scrollIntoView({ behavior: "smooth", block: "start" }), 350);
+  const jump = (k) => $(`[data-sec="${k}"]`, s)?.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (opts.focus) setTimeout(() => jump(opts.focus), 350);
+  $$("[data-jump]", s).forEach((b) => (b.onclick = () => jump(b.dataset.jump)));
+  const wz = $("[data-wizard]", s);
+  if (wz) wz.onclick = () => { m.close(); opts.onWizard(); };
+  mountNetwork($("[data-net]", s));
+  mountStartup($("[data-startup]", s), info.prefs);
+  mountUpdates($("[data-updates]", s));
 
   const paintFolders = () => {
     $("[data-folders]", s).innerHTML =
       `<div class="file">${icon("file")}<span class="grow">${esc(S.default_movies_dir)}</span><span class="hint">padrão</span></div>` +
-      folders.map((f, i) => `<div class="file">${icon("file")}<span class="grow">${esc(f)}</span>
+      folders.map((f, i) => `<div class="file">${icon(/^(\\\\|\/\/)/.test(f) ? "net" : "folder")}<span class="grow">${esc(f)}</span>
         <button class="icon-btn" data-rm="${i}" title="Remover">${icon("x")}</button></div>`).join("");
     $$("[data-rm]", s).forEach((b) => (b.onclick = () => { folders.splice(+b.dataset.rm, 1); paintFolders(); }));
   };
@@ -97,48 +117,8 @@ export async function openSettings(opts = {}) {
   };
   must("rip_info").then(paintTools).catch(() => {});
 
-  // instalação automática (Windows): ffmpeg, DVDStyler (dvdauthor/spumux/mkisofs) e tsMuxeR
-  let setupPoll = null;
-  const paintSetup = (r) => {
-    const box = $("[data-setup]", s);
-    if (!r.supported) { box.innerHTML = `<p class="hint">A instalação automática é para Windows 64 bits. Aqui, use o gerenciador de pacotes do sistema.</p>`; return; }
-    const j = r.job, missing = r.packages.filter((p) => !p.installed);
-    box.innerHTML = `
-      <div class="setup-head"><div><b>Instalação automática</b>
-        <span class="hint">Baixa das fontes oficiais, confere o SHA-256 e guarda tudo na pasta tools do app. Não pede administrador.</span></div>
-        ${j.running ? `<button class="btn btn-glass btn-sm" data-setup-cancel>Cancelar</button>`
-          : `<button class="btn ${missing.length ? "btn-primary" : "btn-glass"} btn-sm" data-setup-go>${icon("upload")} ${missing.length ? "Instalar o que falta" : "Reinstalar"}</button>`}</div>
-      <div class="setup-list">${r.packages.map((p) => {
-        const res = j.results?.[p.key];
-        const state = j.running && j.current === p.key ? `<span class="spinner"></span>` : p.installed ? icon("check") : res && res !== "ok" ? icon("x") : icon("disc");
-        return `<div class="setup-item ${p.installed ? "ok" : ""}">${state}<span class="grow"><b>${esc(p.name)}</b><span class="hint">${esc(p.for)} · ${esc(p.license)}</span>
-          ${res && res !== "ok" ? `<span class="err">${esc(res)}</span>` : ""}</span></div>`;
-      }).join("")}</div>
-      ${j.running ? `<div class="bar setup-bar"><i style="width:${j.percent}%"></i></div>` : ""}`;
-    const go = $("[data-setup-go]", box);
-    if (go) go.onclick = async () => {
-      const keys = missing.length ? missing.map((p) => p.key) : r.packages.map((p) => p.key);
-      try { await must("setup_start", keys, !missing.length); watchSetup(); } catch (e) { fail(e); }
-    };
-    const c = $("[data-setup-cancel]", box);
-    if (c) c.onclick = () => must("setup_cancel").catch(fail);
-  };
-  const watchSetup = () => {
-    clearInterval(setupPoll);
-    const tick = async () => {
-      const r = await must("setup_status").catch(() => null);
-      if (!r || !document.body.contains(s)) { clearInterval(setupPoll); return; }
-      paintSetup(r);
-      if (!r.job.running) {
-        clearInterval(setupPoll);
-        if (r.job.phase === "done") { toast("Ferramentas instaladas."); must("rip_info").then(paintTools).catch(() => {}); }
-        else if (r.job.phase === "error") toast("Algumas ferramentas não foram instaladas. Veja os detalhes.", "error", 6000);
-      }
-    };
-    setupPoll = setInterval(tick, 1000);
-    tick();
-  };
-  must("setup_status").then((r) => { paintSetup(r); if (r.job.running) watchSetup(); }).catch(() => {});
+  // instalação automática (Windows): VLC, ffmpeg, DVDStyler (dvdauthor/spumux/mkisofs) e tsMuxeR
+  mountSetup($("[data-setup]", s), { onChange: () => must("rip_info").then(paintTools).catch(() => {}) });
   const ptd = $("[data-pick-tools]", s);
   if (ptd) ptd.onclick = async () => { const p = await native.chooseFolder(); if (p) $("[data-tools-dir]", s).value = p; };
   const pmk = $("[data-pick-mkv]", s);

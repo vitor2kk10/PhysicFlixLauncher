@@ -55,6 +55,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python -m physicflix.setup_tools --pin
+      - name: Informações do build (usadas pelas atualizações automáticas)
+        shell: pwsh
+        run: |
+          @(
+            'VERSION = "${{ steps.v.outputs.ver }}"',
+            "BUILD = $env:PF_BUILD",
+            "CHANNEL = `"$env:PF_CHANNEL`"",
+            'REPO = "${{ github.repository }}"'
+          ) | Out-File physicflix\_build_info.py -Encoding utf8
+          Get-Content physicflix\_build_info.py
       - name: .exe (PyInstaller)
         run: python -m PyInstaller PhysicFlix.spec --noconfirm --clean
       - name: Teste rápido do .exe montado

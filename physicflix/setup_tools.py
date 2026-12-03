@@ -7,6 +7,7 @@ apagar a pasta tools/<pacote> desfaz tudo.
   ffmpeg    8.0, build "full" do Gyan Doshi (GyanD/codexffmpeg, link oficial do ffmpeg.org)  GPLv3
   DVDStyler pacote zip oficial do SourceForge: traz dvdauthor, spumux e mkisofs          GPLv2
   tsMuxeR   release oficial do projeto aberto (justdan96/tsMuxer)                        Apache 2.0
+  VLC       versão portátil (zip) oficial de download.videolan.org, a mais nova da série 3  GPLv2
 
 Conferência do download:
   - quando o manifesto já tem o sha256 fixado, ele precisa bater exatamente;
@@ -14,7 +15,7 @@ Conferência do download:
     versão (campo "digest" da release). Sem nenhum dos dois, a instalação recusa.
   Quem distribui o PhysicFlix pode fixar os hashes com:  python -m physicflix.setup_tools --pin
 
-Uso no terminal:  python -m physicflix.setup_tools [ffmpeg dvdstyler tsmuxer] [--force]
+Uso no terminal:  python -m physicflix.setup_tools [ffmpeg dvdstyler tsmuxer vlc] [--force]
 """
 
 import hashlib
@@ -74,6 +75,19 @@ PACKAGES = {
         "flatten": True,
         "check": ["tsMuxeR.exe"],
     },
+    "vlc": {
+        "name": "VLC media player (portátil)",
+        "for": "tocar discos e arquivos",
+        "license": "GPLv2 · videolan.org",
+        "videolan": {"index": "https://download.videolan.org/pub/videolan/vlc/last/win64/",
+                     "asset": r"vlc-(\d+(?:\.\d+)+)-win64\.zip", "fallback": "3.0.21"},
+        "sha256": None,
+        "dest": "VLC",
+        "strip_top": True,          # o zip tem uma pasta raiz vlc-3.0.x/
+        "keep": None,               # o VLC precisa de tudo (plugins, locale…)
+        "check": ["vlc.exe", "libvlc.dll"],
+        "player": True,
+    },
 }
 DVDSTYLER_SHA256 = "7c3dfe8665641320be9d1ae5fe79551be271f757f8aae9469ff3a7790656a543"
 PACKAGES["dvdstyler"]["sha256"] = DVDSTYLER_SHA256 if not DVDSTYLER_SHA256.startswith("__") else None
@@ -112,9 +126,23 @@ def installed(key):
     return all(os.path.isfile(os.path.join(root, c)) for c in p["check"])
 
 
+def system_copy(key):
+    """Programa já instalado no Windows (hoje só o VLC conta: um VLC do sistema dispensa o portátil)."""
+    if not PACKAGES[key].get("player"):
+        return None
+    from . import player
+    found = player.find_vlc()
+    return found if found and not os.path.normcase(found).startswith(os.path.normcase(tools_dir())) else None
+
+
+def missing():
+    return [k for k in PACKAGES if not installed(k) and not system_copy(k)]
+
+
 def status():
     return {"supported": supported(), "job": job_status(),
-            "packages": [{"key": k, "name": p["name"], "for": p["for"], "license": p["license"], "installed": installed(k)}
+            "packages": [{"key": k, "name": p["name"], "for": p["for"], "license": p["license"],
+                          "installed": installed(k), "system": system_copy(k)}
                          for k, p in PACKAGES.items()]}
 
 
@@ -158,7 +186,38 @@ def resolve(key):
         published = digest.split(":", 1)[1] if digest.startswith("sha256:") else None
         expected = pinned.get("sha256") or p.get("sha256") or published
         return a["browser_download_url"], expected, a["name"]
+    if "videolan" in p:
+        return _resolve_videolan(p["videolan"], pinned)
     return p["url"], pinned.get("sha256") or p.get("sha256"), os.path.basename(p["url"])
+
+
+def _get_text(url):
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read(2 << 20).decode("utf-8", "replace")
+
+
+def _resolve_videolan(v, pinned):
+    """VLC: pega o zip mais novo da pasta 'last' e o .sha256 que a VideoLAN publica ao lado dele."""
+    if pinned.get("url") and pinned.get("sha256"):
+        return pinned["url"], pinned["sha256"], os.path.basename(pinned["url"])
+    try:
+        found = set(re.findall(r'href="(' + v["asset"] + r')"', _get_text(v["index"])))
+        ver = max((m[1] for m in found), key=lambda x: [int(n) for n in x.split(".")], default=None)
+    except OSError:
+        ver = None
+    ver = ver or v["fallback"]
+    fname = f"vlc-{ver}-win64.zip"
+    # endereço da versão (não o da pasta "last"), para o link fixado continuar valendo depois
+    base = f"https://download.videolan.org/pub/videolan/vlc/{ver}/win64/"
+    url = base + fname
+    try:
+        m = re.search(r"\b([0-9a-fA-F]{64})\b", _get_text(url + ".sha256"))
+    except OSError as e:
+        raise SetupError(f"Não consegui consultar o VLC em videolan.org: {e}")
+    if not m:
+        raise SetupError("A VideoLAN não publicou o SHA-256 do VLC; por segurança não vou instalar.")
+    return url, m.group(1).lower(), fname
 
 
 # ----------------------------------------------------------------------

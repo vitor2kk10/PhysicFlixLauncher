@@ -8,12 +8,14 @@
 
 import os
 import sys
+import threading
 import time
 import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from physicflix import api as api_mod, config, db, server, setup_tools  # noqa: E402
+from physicflix import api as api_mod, config, db, fullscreen, server, setup_tools  # noqa: E402
+from physicflix.updater import updater  # noqa: E402
 
 
 class NativeBridge:
@@ -21,6 +23,7 @@ class NativeBridge:
 
     def __init__(self):
         self.window = None
+        self.fs = False  # estado real da tela cheia (a janela pode já abrir em tela cheia)
 
     def choose_folder(self, start=""):
         import webview
@@ -46,8 +49,22 @@ class NativeBridge:
         picked = self.window.create_file_dialog(dialog, allow_multiple=True, file_types=types)
         return list(picked) if picked else []
 
+    def is_fullscreen(self):
+        return self.fs
+
+    def set_fullscreen(self, on):
+        """Liga/desliga a tela cheia sem inverter por engano: o pywebview só sabe alternar."""
+        on = bool(on)
+        if on != self.fs:
+            self.window.toggle_fullscreen()
+            self.fs = on
+        return self.fs
+
     def toggle_fullscreen(self):
-        self.window.toggle_fullscreen()
+        return self.set_fullscreen(not self.fs)
+
+    def quit(self):
+        threading.Timer(0.1, self.window.destroy).start()
         return True
 
 
@@ -63,7 +80,7 @@ def _tools_requested_by_installer():
     except OSError:
         return
     if val:
-        missing = [k for k in setup_tools.PACKAGES if not setup_tools.installed(k)]
+        missing = setup_tools.missing()
         if missing:
             try:
                 setup_tools.start(missing)
@@ -77,9 +94,11 @@ def main():
     api = api_mod.Api()
     api.startup()
     _, url = server.make_server(api)
-    big = "--bigpicture" in sys.argv
+    prefs = api_mod.prefs()
+    big = "--bigpicture" in sys.argv or prefs["start_bigpicture"]
     if big:
         url += "&bp=1"
+    full = big or prefs["start_fullscreen"]
     _tools_requested_by_installer()
 
     if "--browser" in sys.argv:
@@ -102,7 +121,13 @@ def main():
 
     bridge = NativeBridge()
     bridge.window = webview.create_window("PhysicFlix", url, js_api=bridge, width=1440, height=900,
-                                          min_size=(1024, 640), background_color="#07080c", fullscreen=big)
+                                          min_size=(1024, 640), background_color="#07080c", fullscreen=full)
+    bridge.fs = full
+    updater.quit = bridge.quit
+
+    def on_shown():
+        fullscreen.Guard(bridge.window, lambda: bridge.fs).start()
+    bridge.window.events.shown += on_shown
     webview.start()
 
 

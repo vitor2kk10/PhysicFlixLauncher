@@ -3,7 +3,8 @@
 import os
 import threading
 
-from . import config, legacy, library, localfiles, player, setup_tools, tmdb, tools
+from . import config, legacy, library, localfiles, network, player, setup_tools, tmdb, tools, winutil
+from .updater import updater
 from .author.common import AuthorError
 try:
     from .author import creator
@@ -12,6 +13,18 @@ except ImportError:  # Pillow ausente: o resto do app funciona, só o criador fi
 from .dump import ripper
 
 VERSION = config.version()
+
+# preferências simples (liga/desliga) que a interface pode mudar
+PREFS = {"start_bigpicture": False, "start_fullscreen": False, "update_auto": True, "update_beta": None,
+         "bp_exit_fullscreen": True}
+
+
+def prefs():
+    cfg = config.load()
+    out = {k: cfg.get(k, d) for k, d in PREFS.items()}
+    if out["update_beta"] is None:
+        out["update_beta"] = updater.beta()
+    return out
 
 
 def _ok(**kw):
@@ -34,6 +47,7 @@ class Api:
         except Exception:
             pass
         threading.Thread(target=self._bg_startup, daemon=True).start()
+        updater.start()
 
     def _bg_startup(self):
         try:
@@ -44,8 +58,9 @@ class Api:
 
     def app_info(self):
         cfg = config.load()
-        return _ok(version=VERSION, tmdb_ready=bool(tmdb.api_key()), vlc=player.find_vlc(),
-                   legacy_import=self._legacy_result,
+        return _ok(version=VERSION, version_label=updater.current_label(), tmdb_ready=bool(tmdb.api_key()),
+                   vlc=player.find_vlc(), legacy_import=self._legacy_result, windows=winutil.IS_WIN,
+                   first_run=not cfg.get("setup_done"), prefs=prefs(), portable=config.PORTABLE,
                    settings={"tmdb_api_key": cfg.get("tmdb_api_key", ""), "vlc_path": cfg.get("vlc_path", ""),
                              "dump_dir": cfg.get("dump_dir") or config.default_dump_dir(),
                              "movie_folders": cfg.get("movie_folders", []),
@@ -63,17 +78,78 @@ class Api:
             clean[k] = v
         if clean.get("vlc_path") and not os.path.isfile(clean["vlc_path"]):
             return {"ok": False, "error": "Não achei o VLC nesse caminho."}
+        if "movie_folders" in clean:
+            before = {os.path.normcase(os.path.normpath(f)) for f in config.get("movie_folders") or []}
+            folders = list(dict.fromkeys(os.path.normpath(f.strip().strip('"'))
+                                         for f in (clean["movie_folders"] or []) if f and f.strip()))
+            # só confere as pastas novas: um HD externo ou PC da rede desligado não impede salvar o resto
+            missing = [f for f in folders if os.path.normcase(f) not in before and not os.path.isdir(f)]
+            if missing:
+                hint = " Confira se o outro PC está ligado e se você já entrou nele pelo Explorador." if network.is_network_path(missing[0]) else ""
+                return {"ok": False, "error": f"Pasta não encontrada: {missing[0]}.{hint}"}
+            clean["movie_folders"] = folders
         config.update(**clean)
         if "movie_folders" in clean:
-            folders = [os.path.normpath(f.strip().strip('"')) for f in (clean["movie_folders"] or []) if f and f.strip()]
-            missing = [f for f in folders if not os.path.isdir(f)]
-            if missing:
-                return {"ok": False, "error": f"Pasta não encontrada: {missing[0]}"}
-            clean["movie_folders"] = folders
             threading.Thread(target=localfiles.scan, daemon=True).start()
         if "tmdb_api_key" in clean:
             threading.Thread(target=library.enrich_missing, daemon=True).start()
         return self.app_info()
+
+    # ------------------------------------------- primeiros passos / preferências --
+    def prefs_save(self, values):
+        clean = {k: bool(v) for k, v in (values or {}).items() if k in PREFS}
+        if clean:
+            config.update(**clean)
+        return _ok(prefs=prefs())
+
+    def wizard_done(self):
+        config.update(setup_done=VERSION)
+        return _ok()
+
+    def tmdb_test(self, key):
+        return tmdb.test_key(key)
+
+    def open_url(self, url):
+        return _ok(opened=winutil.open_url(url))
+
+    def open_folder(self, path):
+        return _ok(opened=winutil.open_folder(path))
+
+    # ------------------------------------------------------------- rede --
+    def net_status(self):
+        return _ok(**network.status())
+
+    def net_enable(self, paths, access="full", make_private=False):
+        try:
+            uncs = network.enable(paths, access, make_private)
+        except network.NetError as e:
+            return {"ok": False, "error": str(e)}
+        return _ok(uncs=uncs, **network.status())
+
+    def net_disable(self, paths=None):
+        try:
+            network.disable(paths)
+        except network.NetError as e:
+            return {"ok": False, "error": str(e)}
+        return _ok(**network.status())
+
+    # ------------------------------------------------------- atualizações --
+    def update_status(self):
+        return _ok(**updater.status())
+
+    def update_check(self):
+        updater.check()
+        return _ok(**updater.status())
+
+    def update_download(self):
+        if not updater.download():
+            return {"ok": False, "error": "Nada para baixar agora (procure atualizações primeiro)."}
+        return _ok(**updater.status())
+
+    def update_install(self, bigpicture=False):
+        updater.relaunch_args = lambda: "--bigpicture" if bigpicture else ""
+        ok, msg = updater.install()
+        return _ok(**updater.status()) if ok else {"ok": False, "error": msg}
 
     def legacy_import(self, path=None):
         path = (path or "").strip().strip('"') or legacy.find_legacy_db()

@@ -6,17 +6,22 @@ import { play, playDisc, playFile } from "./detail.js";
 
 const SECTIONS = [
   ["home", "Início"], ["movies", "Filmes"], ["series", "Séries"], ["list", "Minha lista"], ["towatch", "Para assistir"],
+  ["settings", "Configurações"],
 ];
+const SETTINGS = SECTIONS.length - 1;
 const KEYS = {
   ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "ok", " ": "ok",
   Escape: "back", Backspace: "back", l: "y", L: "y", w: "x", W: "x", q: "lb", Q: "lb", e: "rb", E: "rb",
 };
 
 let bp = null;
+const HINTS = `<span><i class="g a">A</i> Selecionar</span><span><i class="g b">B</i> Voltar</span>
+      <span><i class="g y">Y</i> Minha lista</span><span><i class="g x">X</i> Assistido</span>
+      <span><i class="g">≡</i> Sair do Big Picture</span>`;
 
 export const bigPictureOpen = () => !!bp;
 
-export async function openBigPicture({ onSwitchProfile } = {}) {
+export async function openBigPicture({ onSwitchProfile, onWizard, restoreFull = null } = {}) {
   if (bp) return;
   const root = el(`<div class="bp">
     <div class="bp-bg"><div class="bp-layer"></div><div class="bp-layer"></div></div>
@@ -28,16 +33,16 @@ export async function openBigPicture({ onSwitchProfile } = {}) {
     <section class="bp-info" data-info></section>
     <div class="bp-rows" data-rows></div>
     <div class="bp-detail hidden" data-detail></div>
-    <footer class="bp-hints">
-      <span><i class="g a">A</i> Selecionar</span><span><i class="g b">B</i> Voltar</span>
-      <span><i class="g y">Y</i> Minha lista</span><span><i class="g x">X</i> Assistido</span>
-      <span><i class="g">≡</i> Sair do Big Picture</span>
-    </footer>
+    <div class="bp-settings hidden" data-settings></div>
+    <footer class="bp-hints">${HINTS}</footer>
   </div>`);
   document.body.appendChild(root);
   $(".bp-me", root).src = store.profile.avatar;
-  bp = { root, section: 0, row: 0, cols: {}, rows: [], detail: null, bgFlip: 0, lastBg: "", onSwitchProfile };
-  bp.off = onChange(() => { if (bp.detail) renderDetail(); else renderRows(); });
+  bp = { root, section: 0, row: 0, cols: {}, rows: [], detail: null, bgFlip: 0, lastBg: "", onSwitchProfile, onWizard,
+    set: { i: 0, data: null } };
+  // como estava a tela cheia antes, para voltar igual ao sair (quem abriu direto no Big Picture passa restoreFull)
+  bp.wasFull = restoreFull ?? await native.isFullscreen();
+  bp.off = onChange(() => { if (bp.detail) renderDetail(); else if (bp.section === SETTINGS) renderSettings(); else renderRows(); });
   bp.onInput = (e) => handle(e.detail.action);
   bp.onKey = (e) => {
     const a = KEYS[e.key];
@@ -52,19 +57,21 @@ export async function openBigPicture({ onSwitchProfile } = {}) {
   tick();
   native.setFullscreen(true);
   renderTabs();
-  renderRows();
+  showSection();
   requestAnimationFrame(() => root.classList.add("in"));
 }
 
 export function closeBigPicture() {
   if (!bp) return;
-  const { root } = bp;
+  const { root, wasFull } = bp;
   window.removeEventListener("pf:input", bp.onInput);
   window.removeEventListener("keydown", bp.onKey, true);
   clearInterval(bp.clock);
+  clearInterval(bp.set.poll);
   bp.off();
-  native.setFullscreen(false);
   bp = null;
+  must("app_info").then((i) => native.setFullscreen(wasFull || i.prefs.start_fullscreen || !i.prefs.bp_exit_fullscreen))
+    .catch(() => native.setFullscreen(wasFull));
   root.classList.remove("in");
   setTimeout(() => root.remove(), 400);
 }
@@ -299,9 +306,10 @@ function handle(a) {
   if (a === "lb" || a === "rb") {
     bp.section = (bp.section + (a === "rb" ? 1 : -1) + SECTIONS.length) % SECTIONS.length;
     bp.row = 0; bp.cols = {};
-    renderTabs(); renderRows();
+    renderTabs(); showSection();
     return;
   }
+  if (bp.section === SETTINGS) return settingsAction(a);
   if (a === "back") return closeBigPicture();
   if (!r) return;
   const c = bp.cols[bp.row] || 0;
@@ -313,6 +321,172 @@ function handle(a) {
   else if (a === "y") return current() && flag(current(), "in_list");
   else if (a === "x") return current() && flag(current(), "watched");
   paintFocus();
+}
+
+// ------------------------------------------------------------ configurações --
+// Tudo dá para fazer com o controle: ↑↓ escolhe, A ativa, ◀ ▶ liga/desliga.
+function showSection() {
+  const on = bp.section === SETTINGS;
+  bp.root.classList.toggle("settings", on);
+  $(".bp-hints", bp.root).innerHTML = on
+    ? `<span><i class="g a">A</i> Escolher</span><span><i class="g wide">◀ ▶</i> Liga/desliga</span><span><i class="g b">B</i> Voltar</span><span><i class="g">≡</i> Sair do Big Picture</span>`
+    : HINTS;
+  $("[data-settings]", bp.root).classList.toggle("hidden", !on);
+  clearInterval(bp.set.poll);
+  if (!on) return renderRows();
+  bp.set.i = 0;
+  loadSettings(true);
+  bp.set.poll = setInterval(() => loadSettings(false), 1500);
+}
+
+async function loadSettings(full) {
+  const S = bp?.set;
+  if (!S) return;
+  const [info, setup, upd, fs, net] = await Promise.all([
+    full || !S.data ? must("app_info").catch(() => null) : S.data.info,
+    must("setup_status").catch(() => null),
+    must("update_status").catch(() => null),
+    native.isFullscreen(),
+    full || !S.data ? must("net_status").catch(() => null) : S.data.net,
+  ]);
+  if (!bp || bp.section !== SETTINGS) return;
+  S.data = { info, setup, upd, fs, net };
+  renderSettings();
+}
+
+const onOff = (v) => `<b class="bp-tog ${v ? "on" : ""}"><i></i></b>`;
+
+function settingsItems() {
+  const D = bp.set.data || {};
+  const P = D.info?.prefs || {};
+  const U = D.upd, ST = D.setup, N = D.net;
+  const items = [];
+  const group = (g) => items.push({ group: g });
+  const pref = (key, label, desc) => items.push({ kind: "pref", key, label, desc, value: !!P[key], icon: "screen" });
+
+  group("Tela");
+  items.push({ kind: "fs", label: "Tela cheia agora", desc: "Liga ou desliga a tela cheia desta janela (F11 no teclado).", value: !!D.fs, icon: "screen" });
+  pref("start_bigpicture", "Abrir direto no Big Picture", "Na próxima vez, o PhysicFlix já abre aqui, em tela cheia.");
+  pref("start_fullscreen", "Abrir em tela cheia", "Também fora do Big Picture.");
+  pref("bp_exit_fullscreen", "Sair da tela cheia ao fechar o Big Picture", "Desligado, a janela continua em tela cheia.");
+
+  group("Acervo");
+  items.push({ kind: "act", act: "drives", label: "Procurar discos nos drives", desc: "Confere o que está no leitor de DVD/Blu-ray agora.", icon: "disc" });
+  items.push({ kind: "act", act: "scan", label: "Escanear pastas de filmes", desc: "Procura vídeos novos nas pastas configuradas (inclusive as da rede).", icon: "folder" });
+  items.push({ kind: "act", act: "enrich", label: "Buscar capas e sinopses que faltam", desc: D.info?.tmdb_ready ? "Consulta o TMDB para o que ainda está sem informações." : "Configure a chave do TMDB nos Primeiros passos.", icon: "star" });
+
+  if (ST?.supported) {
+    const missing = ST.packages.filter((p) => !p.installed && !p.system);
+    const j = ST.job;
+    items.push({ group: "Programas" });
+    items.push({ kind: "act", act: "setup", icon: "download",
+      label: j.running ? `Instalando… ${Math.round(j.percent)}%` : missing.length ? `Instalar programas que faltam (${missing.length})` : "Programas instalados",
+      desc: j.running ? (j.log.at(-1) || "") : missing.length ? missing.map((p) => p.name).join(", ") : ST.packages.map((p) => p.name.split(" (")[0]).join(" · "),
+      value: j.running ? "" : missing.length ? "" : "ok" });
+  }
+
+  if (N?.supported) {
+    const f = N.folders.find((x) => x.default);
+    group("Rede");
+    items.push({ kind: "net", label: "Compartilhar a pasta Filmes na rede", value: !!f?.shared, icon: "net",
+      desc: f?.shared ? `No outro PC: ${f.unc}` : `Os outros PCs da casa acessam \\${N.computer}\PhysicFlix-Filmes (pede permissão de administrador).` });
+  }
+
+  if (U) {
+    group("Atualizações");
+    const L = U.latest;
+    if (U.ready) items.push({ kind: "act", act: "install", icon: "download", label: `Instalar a versão ${U.ready_label} e reiniciar`, desc: "O PhysicFlix fecha, atualiza e volta sozinho para o Big Picture." });
+    else if (L && U.can_install) items.push({ kind: "act", act: "download", icon: "download", label: U.state === "downloading" ? `Baixando ${L.label}… ${U.total ? Math.round(U.done / U.total * 100) : 0}%` : `Baixar a versão ${L.label}`, desc: U.msg });
+    items.push({ kind: "act", act: "check", icon: "refresh", label: `Procurar atualizações`, desc: `Versão atual: ${U.current}. ${U.state === "checking" ? "Procurando…" : U.msg || ""}` });
+    pref("update_auto", "Procurar e baixar sozinho", "Confere ao abrir e a cada 6 horas.");
+    pref("update_beta", "Receber versões de teste", "Saem antes das estáveis, mas podem ter problemas.");
+  }
+
+  group("Sistema");
+  if (bp.onWizard) items.push({ kind: "act", act: "wizard", icon: "sparkle", label: "Primeiros passos", desc: "Refaz a configuração guiada (programas, TMDB, pastas, rede)." });
+  items.push({ kind: "act", act: "profile", icon: "users", label: "Trocar de perfil", desc: "" });
+  items.push({ kind: "act", act: "exit", icon: "logout", label: "Sair do Big Picture", desc: "Volta para a tela normal." });
+  items.push({ kind: "act", act: "quit", icon: "power", label: "Fechar o PhysicFlix", desc: "" });
+  items.forEach((it) => { if (it.kind === "pref") it.icon = it.key.startsWith("update") ? "refresh" : "screen"; });
+  return items;
+}
+
+function renderSettings(nav = false) {
+  if (!bp) return;
+  const S = bp.set;
+  const box = $("[data-settings]", bp.root);
+  const keep = $(".bp-s-list", box)?.scrollTop || 0; // a lista é redesenhada a cada 1,5 s: não pode pular
+  S.items = settingsItems();
+  const sel = S.items.filter((x) => !x.group);
+  S.i = Math.max(0, Math.min(S.i, sel.length - 1));
+  const cur = sel[S.i];
+  let n = -1;
+  box.innerHTML = `<div class="bp-s-left"><span class="eyebrow">Configurações</span><h1>${esc(cur?.label || "")}</h1>
+      <p>${esc(cur?.desc || "")}</p>
+      ${S.data?.info ? `<p class="bp-s-ver">PhysicFlix ${esc(S.data.info.version_label || S.data.info.version)}</p>` : `<p><span class="spinner"></span></p>`}</div>
+    <div class="bp-d-list bp-s-list">${S.items.map((it) => {
+      if (it.group) return `<h4>${esc(it.group)}</h4>`;
+      n++;
+      const right = ["pref", "fs", "net"].includes(it.kind) ? onOff(it.value) : it.value === "ok" ? `<b class="ok">${icon("check")}</b>` : "";
+      return `<div class="bp-item ${n === S.i ? "on" : ""}">${icon(it.icon || "gear")}<span>${esc(it.label)}</span>${right}</div>`;
+    }).join("")}</div>`;
+  const list = $(".bp-s-list", box);
+  list.scrollTop = keep;
+  $(".bp-item.on", box)?.scrollIntoView({ block: "nearest", behavior: nav ? "smooth" : "auto" });
+}
+
+async function settingsAction(a) {
+  const S = bp.set;
+  const sel = (S.items || []).filter((x) => !x.group);
+  if (a === "back") { bp.section = 0; renderTabs(); return showSection(); }
+  if (a === "up" || a === "down") {
+    S.i = Math.max(0, Math.min(sel.length - 1, S.i + (a === "down" ? 1 : -1)));
+    return renderSettings(true);
+  }
+  const it = sel[S.i];
+  if (!it) return;
+  const toggle = ["pref", "fs", "net"].includes(it.kind);
+  if (!(a === "ok" || (toggle && (a === "left" || a === "right")))) return;
+  const want = a === "left" ? false : a === "right" ? true : !it.value;
+  try {
+    if (it.kind === "pref") {
+      if (want === it.value) return;
+      await must("prefs_save", { [it.key]: want });
+      return loadSettings(true);
+    }
+    if (it.kind === "fs") { await native.setFullscreen(want); return loadSettings(false); }
+    if (it.kind === "net") {
+      if (want === it.value) return;
+      const f = S.data.net.folders.find((x) => x.default);
+      toast("Confirme o pedido de administrador do Windows…");
+      const r = want ? await must("net_enable", [f.path], S.data.net.access || "full", false) : await must("net_disable", [f.path]);
+      S.data.net = r;
+      toast(want ? `Pasta Filmes na rede: ${r.folders.find((x) => x.default)?.unc || ""}` : "Compartilhamento desligado.", "ok", 7000);
+      return renderSettings();
+    }
+    switch (it.act) {
+      case "drives": await must("scan_drives"); await refresh(); return toast("Drives conferidos.");
+      case "scan": await must("local_scan"); return toast("Escaneando as pastas de filmes em segundo plano…");
+      case "enrich": await must("enrich"); return toast("Buscando informações no TMDB em segundo plano…");
+      case "setup": {
+        const ST = S.data.setup;
+        if (ST.job.running) return;
+        const missing = ST.packages.filter((p) => !p.installed && !p.system).map((p) => p.key);
+        if (!missing.length) return toast("Os programas já estão instalados.");
+        await must("setup_start", missing, false);
+        return loadSettings(false);
+      }
+      case "check": toast("Procurando atualizações…"); await must("update_check"); return loadSettings(false);
+      case "download": await must("update_download"); return loadSettings(false);
+      case "install":
+        await must("update_install", true);
+        return toast("Instalando a atualização. O PhysicFlix volta sozinho em instantes.", "ok", 8000);
+      case "wizard": { const w = bp.onWizard; closeBigPicture(); return w(); }
+      case "profile": return bp.onSwitchProfile?.();
+      case "exit": return closeBigPicture();
+      case "quit": return native.quit();
+    }
+  } catch (e) { fail(e); }
 }
 
 export function bigPictureHint() {

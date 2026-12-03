@@ -16,7 +16,10 @@ const TABS = [
 let ui = null;
 let subscribed = false;
 
-export function shell(app, { onSwitchProfile, onBigPicture }) {
+const shellOpts = {};
+
+export function shell(app, { onSwitchProfile, onBigPicture, onWizard }) {
+  shellOpts.onWizard = onWizard;
   const screen = el(`<div class="screen enter" id="main">
     <nav class="nav glass flat">
       <div class="logo"><span class="disc"></span><span>physic<b>flix</b></span></div>
@@ -57,7 +60,7 @@ export function shell(app, { onSwitchProfile, onBigPicture }) {
     "-",
     { icon: "users", label: "Trocar de perfil", run: onSwitchProfile },
     { icon: "gamepad", label: "Modo Big Picture", run: onBigPicture },
-    { icon: "gear", label: "Configurações", run: openSettings },
+    { icon: "gear", label: "Configurações", run: () => openSettings({ onWizard }) },
   ]);
 
   if (!subscribed) { onChange(render); subscribed = true; }
@@ -196,7 +199,7 @@ function render() {
   if (filt) filt.onchange = () => { ui.sort[ui.tab + ":f"] = filt.value; render(); };
   $$("[data-go]", page).forEach((b) => (b.onclick = () => go(b.dataset.go)));
   $$("[data-scan]", page).forEach((b) => (b.onclick = () => scan(true)));
-  $$("[data-settings]", page).forEach((b) => (b.onclick = openSettings));
+  $$("[data-settings]", page).forEach((b) => (b.onclick = () => openSettings({ onWizard: shellOpts.onWizard })));
 }
 
 function heroPicks() {

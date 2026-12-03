@@ -6,6 +6,7 @@ Fica em data/config.json, chave "tmdb_api_key" (ou variável TMDB_API_KEY).
 
 import json
 import os
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -109,3 +110,23 @@ def season_episodes(tmdb_id, season_number):
         "synopsis": e.get("overview"), "still_url": _img(e.get("still_path"), "w300"),
         "runtime": e.get("runtime"),
     } for e in data.get("episodes", [])]}
+
+
+def test_key(key):
+    """Confere uma chave antes de salvar. -> {"ok": bool, "error": str}."""
+    key = (key or "").strip().strip('"')
+    if not key:
+        return {"ok": False, "error": "Cole a chave da API."}
+    if key.startswith("eyJ"):
+        return {"ok": False, "error": "Esse é o “Token de leitura da API”. Use a “Chave da API” (a mais curta, com 32 letras e números)."}
+    url = "https://api.themoviedb.org/3/configuration?" + urllib.parse.urlencode({"api_key": key})
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "PhysicFlix/2"})
+        with urllib.request.urlopen(req, timeout=10):
+            return {"ok": True}
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return {"ok": False, "error": "O TMDB recusou essa chave. Confira se copiou a “Chave da API” inteira."}
+        return {"ok": False, "error": f"O TMDB respondeu com erro {e.code}. Tente de novo em instantes."}
+    except OSError:
+        return {"ok": False, "error": "Sem conexão com o TMDB agora (internet?). A chave pode ser salva assim mesmo."}

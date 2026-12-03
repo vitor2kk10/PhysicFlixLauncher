@@ -29,13 +29,19 @@ export const native = {
   async chooseFolder(start) { return this.ready ? window.pywebview.api.choose_folder(start || "") : null; },
   async chooseFile(kind) { return this.ready ? window.pywebview.api.choose_file(kind) : null; },
   async chooseFiles(kind) { return this.ready ? window.pywebview.api.choose_files(kind) : []; },
-  _fs: false,
+  // a tela cheia é controlada no Python, que sabe o estado real (a janela pode já abrir em tela cheia)
+  async isFullscreen() {
+    if (this.ready && window.pywebview.api.is_fullscreen) return !!(await window.pywebview.api.is_fullscreen());
+    return !!document.fullscreenElement;
+  },
   async setFullscreen(on) {
     try {
-      if (this.ready) {
-        if (on !== this._fs) { await window.pywebview.api.toggle_fullscreen(); this._fs = on; }
-      } else if (on && !document.fullscreenElement) await document.documentElement.requestFullscreen?.();
+      if (this.ready) return !!(await window.pywebview.api.set_fullscreen(!!on));
+      if (on && !document.fullscreenElement) await document.documentElement.requestFullscreen?.();
       else if (!on && document.fullscreenElement) await document.exitFullscreen?.();
     } catch { /* navegador pode negar sem gesto do usuário */ }
+    return !!document.fullscreenElement;
   },
+  async toggleFullscreen() { return this.setFullscreen(!(await this.isFullscreen())); },
+  async quit() { if (this.ready && window.pywebview.api.quit) await window.pywebview.api.quit(); else window.close(); },
 };

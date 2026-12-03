@@ -1,7 +1,7 @@
 ﻿; Instalador do PhysicFlix (Inno Setup 6). Compile com o build.bat,
-; ou à mão:  ISCC.exe /DAppVersion=2.1.0 installer\PhysicFlix.iss
+; ou à mão:  ISCC.exe /DAppVersion=2.2.0 installer\PhysicFlix.iss
 #ifndef AppVersion
-  #define AppVersion "2.1.0"
+  #define AppVersion "2.2.0"
 #endif
 #define AppName "PhysicFlix"
 #define AppExe  "PhysicFlix.exe"
@@ -37,14 +37,14 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "Criar atalho na Área de Trabalho"; GroupDescription: "Atalhos:"
 Name: "bigpicture"; Description: "Criar atalho ""PhysicFlix (Big Picture)"" para usar com controle"; GroupDescription: "Atalhos:"; Flags: unchecked
-Name: "ferramentas"; Description: "Baixar as ferramentas de disco ao abrir (ffmpeg, dvdauthor, spumux, mkisofs, tsMuxeR; fontes oficiais, conferidas por SHA-256)"; GroupDescription: "Extrair e criar discos:"
+Name: "ferramentas"; Description: "Baixar o VLC e as ferramentas de disco ao abrir (VLC, ffmpeg, dvdauthor, spumux, mkisofs, tsMuxeR; fontes oficiais, conferidas por SHA-256)"; GroupDescription: "Programas:"
 
 [Files]
 Source: "..\dist\PhysicFlix\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Registry]
 ; pedido para o PhysicFlix baixar as ferramentas na primeira abertura (ele apaga o valor depois de ler)
-Root: HKCU; Subkey: "Software\PhysicFlix"; ValueType: dword; ValueName: "InstallTools"; ValueData: 1; Tasks: ferramentas; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\PhysicFlix"; ValueType: dword; ValueName: "InstallTools"; ValueData: 1; Tasks: ferramentas; Flags: uninsdeletekey; Check: not IsUpdate
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
@@ -55,6 +55,8 @@ Name: "{autodesktop}\{#AppName} (Big Picture)"; Filename: "{app}\{#AppExe}"; Par
 [Run]
 Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Instalando o Microsoft Edge WebView2..."; Check: NeedsWebView2; Flags: waituntilterminated skipifdoesntexist
 Filename: "{app}\{#AppExe}"; Description: "Abrir o {#AppName} agora"; Flags: nowait postinstall skipifsilent
+; atualização automática (o PhysicFlix roda este instalador com /VERYSILENT /update=1): reabre o app no fim
+Filename: "{app}\{#AppExe}"; Parameters: "{param:relaunch|}"; Flags: nowait; Check: IsUpdate
 
 [Code]
 var
@@ -71,6 +73,12 @@ begin
     RegQueryStringValue(HKCU, 'Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}', 'pv', V));
   if not Result then
     Result := (V = '') or (V = '0.0.0.0');
+end;
+
+{ Atualização feita pelo próprio PhysicFlix (parâmetro /update=1): não repete pedidos da primeira instalação. }
+function IsUpdate: Boolean;
+begin
+  Result := ExpandConstant('{param:update|0}') = '1';
 end;
 
 procedure InitializeWizard;

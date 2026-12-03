@@ -1,0 +1,96 @@
+# Gera o instalador do PhysicFlix numa máquina Windows do GitHub e publica um Release.
+# Como usar: aba Actions > "Gerar PhysicFlix para Windows" > Run workflow > escolha o canal > Run workflow.
+#   teste   -> pre-release (tag v2.1.0-teste.N), para você testar antes de liberar
+#   estavel -> versão para todo mundo (tag v2.1.0). Aumente o número no arquivo VERSION antes.
+# Também roda sozinho quando você envia uma tag "v*" (ex.: git tag v2.1.0 && git push --tags).
+# Em todo push na main ele só confere se o build funciona (sem publicar Release).
+name: Gerar PhysicFlix para Windows
+on:
+  workflow_dispatch:
+    inputs:
+      canal:
+        description: "teste = pre-release para testes; estavel = versão para todo mundo"
+        type: choice
+        options: [teste, estavel]
+        default: teste
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths-ignore: ["**.md"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      PF_CHANNEL: ${{ github.ref_type == 'tag' && 'estavel' || inputs.canal || 'ci' }}
+      PF_BUILD: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Versão e nome do Release
+        id: v
+        shell: pwsh
+        run: |
+          $ver = (Get-Content VERSION -Raw).Trim()
+          if ($env:PF_CHANNEL -eq "estavel") { $tag = "v$ver"; $name = "PhysicFlix $ver" }
+          else { $tag = "v$ver-teste.$env:PF_BUILD"; $name = "PhysicFlix $ver (teste $env:PF_BUILD)" }
+          if ("${{ github.ref_type }}" -eq "tag") { $tag = "${{ github.ref_name }}" }
+          elseif ($env:PF_CHANNEL -eq "estavel") {
+            git fetch --tags --quiet
+            if (git tag --list $tag) { throw "A versão $ver já foi publicada. Aumente o número no arquivo VERSION." }
+          }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "name=$name" >> $env:GITHUB_OUTPUT
+          "ver=$ver" >> $env:GITHUB_OUTPUT
+          Write-Host "Gerando $name ($tag)"
+      - name: Dependências
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt "pyinstaller>=6.6"
+      - name: Fixar os hashes das ferramentas de disco (tools/pinned.json vai dentro do app)
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python -m physicflix.setup_tools --pin
+      - name: .exe (PyInstaller)
+        run: python -m PyInstaller PhysicFlix.spec --noconfirm --clean
+      - name: Teste rápido do .exe montado
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dist\PhysicFlix\PhysicFlix.exe)) { throw "PhysicFlix.exe não foi gerado." }
+          if (-not (Get-ChildItem dist\PhysicFlix -Recurse -Filter index.html)) { throw "A interface (web) não entrou no pacote." }
+          Copy-Item THIRD_PARTY_NOTICES.txt, README.md dist\PhysicFlix\
+      - name: Instalador (Inno Setup) e versão portátil
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.v.outputs.ver }}"
+          $iscc = Get-ChildItem "C:\Program Files*\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress | Out-Null
+            $iscc = Get-ChildItem "C:\Program Files*\Inno Setup *\ISCC.exe" | Select-Object -First 1
+          }
+          & $iscc.FullName /Qp "/DAppVersion=$ver" installer\PhysicFlix.iss
+          if ($LASTEXITCODE -ne 0) { throw "O Inno Setup falhou." }
+          "Este arquivo faz o PhysicFlix guardar acervo e ferramentas nesta pasta (modo portátil)." | Out-File dist\PhysicFlix\portable.txt -Encoding utf8
+          Compress-Archive -Path dist\PhysicFlix -DestinationPath "dist\PhysicFlix-Portable-$ver.zip" -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhysicFlix-Windows-${{ steps.v.outputs.ver }}
+          path: |
+            dist/PhysicFlix-Setup-*.exe
+            dist/PhysicFlix-Portable-*.zip
+      - name: Publicar o Release
+        if: env.PF_CHANNEL != 'ci'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.v.outputs.tag }}
+          name: ${{ steps.v.outputs.name }}
+          prerelease: ${{ env.PF_CHANNEL == 'teste' }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: |
+            dist/PhysicFlix-Setup-*.exe
+            dist/PhysicFlix-Portable-*.zip

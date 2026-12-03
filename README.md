@@ -22,13 +22,14 @@ Para tocar, instale o VLC (videolan.org).
 
 ### Ferramentas instaladas automaticamente
 
-`instalar.bat`, ou **Configurações › Ferramentas › Instalar o que falta**, baixa e guarda em `tools/`:
+Os **Primeiros passos**, `instalar.bat` ou **Configurações › Programas › Instalar o que falta** baixam e guardam em `tools/`:
 
 | Pacote | Versão fixa | De onde vem | Para quê | Licença |
 |---|---|---|---|---|
 | ffmpeg + ffprobe | 8.0 (build full) | GitHub GyanD/codexffmpeg (o build indicado no ffmpeg.org) | extração e criador | GPLv3 |
 | DVDStyler (só dvdauthor, spumux, mkisofs e DLLs) | 3.0.3 zip | SourceForge oficial do DVDStyler | criador de DVD e ISO | GPLv2 |
 | tsMuxeR | 2.7.0 | GitHub justdan96/tsMuxer | criador de Blu-ray | Apache 2.0 |
+| VLC (portátil) | a mais nova da série 3 | download.videolan.org (zip oficial + .sha256 da VideoLAN) | tocar discos e arquivos | GPLv2 |
 
 - Cada download é conferido por SHA-256 antes de extrair. O DVDStyler tem o hash fixado no código. Para os pacotes do GitHub vale o hash publicado pelo GitHub para aquele arquivo daquela versão. Se nenhum dos dois existir, a instalação recusa.
 - Nada é instalado no Windows, nada pede administrador e o PATH não é alterado. Para desinstalar, apague a pasta `tools/<pacote>`.
@@ -36,6 +37,10 @@ Para tocar, instale o VLC (videolan.org).
 - **Licenças:** como cada usuário baixa as ferramentas direto das fontes oficiais, o pacote do PhysicFlix não redistribui nada. Se você preferir mandar o zip já com a pasta `tools/` cheia, inclua os arquivos de licença que vêm junto (LICENSE/COPYING) e um link para o código-fonte de cada ferramenta, como a GPL pede.
 
 ## Primeira abertura
+
+Na primeira vez abre o assistente **Primeiros passos** (dá para refazer em Configurações ou na aba Configurações do Big Picture):
+programas (VLC e ferramentas de disco), chave do TMDB (com teste), pastas de filmes (inclusive de outro HD ou de outro PC da rede),
+compartilhamento na rede, abrir direto no Big Picture / em tela cheia e atualizações.
 
 - Se a pasta antiga `PhysicFlix` (com `acervo.db`) estiver ao lado desta, ou se esta pasta estiver dentro dela, o acervo é importado sozinho a partir de uma cópia. O arquivo original nunca é alterado.
 - A chave do TMDB do `config.json` antigo também é aproveitada.
@@ -64,7 +69,27 @@ padrão (Xbox/PlayStation via Windows) e com o teclado:
 | LB / RB | Q / E | Trocar de seção |
 | Start | | Entrar e sair do Big Picture |
 
-Fora do Big Picture o controle também move o foco entre botões e cartões.
+Fora do Big Picture o controle também move o foco entre botões e cartões. **F11** liga/desliga a tela cheia em qualquer tela.
+
+A última aba do Big Picture é **Configurações**, toda pelo controle (↑↓ escolhe, A ativa, ◀ ▶ liga/desliga): tela cheia,
+abrir direto no Big Picture, procurar discos e pastas, instalar programas, compartilhar a pasta Filmes na rede,
+atualizações, Primeiros passos, trocar de perfil, sair do Big Picture e fechar o PhysicFlix.
+
+## Filmes na rede
+
+Em **Configurações › Rede** (ou nos Primeiros passos) marque as pastas e clique em **Compartilhar na rede**. O Windows pede
+administrador uma vez. O PhysicFlix cria um compartilhamento para cada pasta (`\\SEU-PC\PhysicFlix-Filmes` para a pasta Filmes,
+`\\SEU-PC\PhysicFlix-<nome>` para pastas de outros HDs), com acesso só para a sua conta do Windows (só leitura ou leitura e escrita),
+e libera a porta 445 no firewall **só em rede Privada e só para a rede local**. No outro PC, digite o endereço no Explorador e entre
+com o usuário e a senha deste PC (conta Microsoft: e-mail e senha dela). Para usar filmes de outro PC, adicione `\\OUTRO-PC\Pasta`
+nas pastas de filmes. Se o outro PC estiver desligado, os filmes dele continuam no acervo e voltam a tocar quando ele ligar.
+
+## Atualizações automáticas
+
+A versão instalada confere os Releases do GitHub ao abrir e a cada 6 horas, baixa o instalador novo e confere o SHA-256 publicado
+pelo GitHub. A instalação só acontece quando você manda (Configurações › Atualizações ou Big Picture › Configurações): o PhysicFlix
+fecha, o instalador roda em silêncio e o app reabre sozinho. Versões de teste (pre-release) só com a opção ligada. A versão portátil e a
+que roda pelo código só avisam.
 
 ## Extrair discos (dumper)
 
@@ -131,6 +156,11 @@ physicflix/
   player.py            VLC com retomada e progresso
   localfiles.py        varredura das pastas de filmes locais
   tools.py             localiza ffmpeg, MakeMKV, dvdauthor, tsMuxeR…
+  setup_tools.py       instalador automático do VLC e das ferramentas (SHA-256)
+  updater.py           atualizações pelos Releases do GitHub
+  network.py           compartilhar pastas de filmes na rede (SMB + firewall)
+  winutil.py           pedido de administrador (UAC), PowerShell, abrir links
+  fullscreen.py        mantém a tela cheia cobrindo o monitor
   dump/                dumper: dvd.py (IFO), bluray.py (MPLS), ripper.py, makemkv.py
   author/              criador: templates.py (menus), dvd.py, bluray.py, creator.py
   api.py / server.py   API usada pela interface

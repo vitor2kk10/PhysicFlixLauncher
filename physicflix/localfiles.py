@@ -107,9 +107,13 @@ def scan(progress=None):
         seen = set()
         cache = {}
         with db.tx() as c:
-            known = {r["path"]: r["id"] for r in c.execute("SELECT id, path FROM files WHERE source = 'local'")}
+            rows = c.execute("SELECT id, path, library_root FROM files WHERE source = 'local'").fetchall()
+            known = {r["path"]: r["id"] for r in rows}
+            root_of = {r["path"]: r["library_root"] for r in rows}
+        offline = set()
         for root in roots():
             if not os.path.isdir(root):
+                offline.add(root)  # HD desligado ou PC da rede fora do ar: não some nada do acervo
                 continue
             for path, kind in _walk(root):
                 seen.add(path)
@@ -139,7 +143,12 @@ def scan(progress=None):
                          os.path.basename(path), size, root, g["title"], g["year"], db.now()))
                 _status["added"] += 1
         # arquivos que sumiram das pastas configuradas saem do acervo
-        gone = [fid for p, fid in known.items() if p not in seen and not os.path.exists(p)]
+        def reachable(p):
+            r = root_of.get(p)
+            if r in offline:
+                return False
+            return not r or os.path.isdir(r)
+        gone = [fid for p, fid in known.items() if p not in seen and reachable(p) and not os.path.exists(p)]
         with db.tx() as c:
             for fid in gone:
                 c.execute("DELETE FROM files WHERE id = ?", (fid,))

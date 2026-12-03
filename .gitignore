@@ -13,3 +13,4 @@ dist/
 portable.txt
 filmes/*
 !filmes/LEIA-ME.txt
+physicflix/_build_info.py
