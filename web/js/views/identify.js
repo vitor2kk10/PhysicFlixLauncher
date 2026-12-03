@@ -2,6 +2,7 @@
 import { must } from "../api.js";
 import { refresh, store } from "../store.js";
 import { $, $$, el, esc, fail, icon, imgLoad, modal, toast } from "../ui.js";
+import { titleFound } from "./found.js";
 
 const norm = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 
@@ -164,10 +165,10 @@ export function identifyDisc(disc) {
     if (st.kind === "series" && payload.season_number === "") return showErr("Escolha a temporada deste disco.");
     try {
       $("[data-save]", s).disabled = true;
-      await must("disc_identify", disc.id, payload);
+      const r = await must("disc_identify", disc.id, payload);
       m.close();
-      toast("Disco salvo no acervo.");
       await refresh();
+      titleFound(r.title_id, disc.id, { added: true });
     } catch (e) { showErr(e.message); $("[data-save]", s).disabled = false; }
   };
   const showErr = (t) => { const e = $(".err", s); e.textContent = t; e.classList.remove("hidden"); };

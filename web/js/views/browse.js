@@ -7,6 +7,7 @@ import { identifyDisc } from "./identify.js";
 import { creatorPage, initAuthorChip } from "./creator.js";
 import { initJobChip, openRip, showProgress } from "./rip.js";
 import { openSettings } from "./settings.js";
+import { discFound, titleFound } from "./found.js";
 
 const TABS = [
   ["home", "Início"], ["movies", "Filmes"], ["series", "Séries"],
@@ -99,7 +100,9 @@ async function scan(manual) {
       const inserted = r.drives.find((d) => d.disc_present && d.disc_id);
       if (isNew && inserted) {
         const un = store.unidentified.find((d) => d.id === inserted.disc_id);
-        if (un) { toast(`Disco novo: ${inserted.label}. Vamos identificar?`); identifyDisc(un); }
+        const known = store.titles.find((t) => t.discs.some((d) => d.id === inserted.disc_id));
+        if (un) discFound(un);
+        else if (known) titleFound(known.id, inserted.disc_id);
         else toast(`${inserted.label} no drive.`);
       } else if (manual) toast(r.drives.length ? "Drives verificados." : "Nenhum drive óptico encontrado.");
     }

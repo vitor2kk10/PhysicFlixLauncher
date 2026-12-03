@@ -45,6 +45,7 @@ export async function openBigPicture({ onSwitchProfile, onWizard, restoreFull = 
   bp.off = onChange(() => { if (bp.detail) renderDetail(); else if (bp.section === SETTINGS) renderSettings(); else renderRows(); });
   bp.onInput = (e) => handle(e.detail.action);
   bp.onKey = (e) => {
+    if (document.querySelector(".overlay")) return; // pop-up por cima: o teclado é dele (campos de texto, Esc)
     const a = KEYS[e.key];
     if (!a) return;
     e.preventDefault();

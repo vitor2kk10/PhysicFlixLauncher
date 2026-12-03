@@ -70,7 +70,8 @@ async function watchToolSetup() {
 
 // Controle fora do Big Picture: move o foco entre botões e cartões
 window.addEventListener("pf:input", (e) => {
-  if (bigPictureOpen()) return;
+  // no Big Picture o controle é dele, a não ser que um pop-up esteja aberto por cima
+  if (bigPictureOpen() && !document.querySelector(".overlay")) return;
   const a = e.detail.action;
   const overlays = $$(".overlay");
   const scope = overlays.at(-1) || app;
@@ -85,7 +86,7 @@ window.addEventListener("pf:input", (e) => {
     if (overlays.length) document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     return;
   }
-  if (a === "start") enterBigPicture();
+  if (a === "start" && !overlays.length) enterBigPicture();
 });
 
 window.addEventListener("pf:gamepad", () => {
