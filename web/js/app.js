@@ -100,9 +100,15 @@ window.addEventListener("keydown", (e) => {
 
 initGamepad();
 
+// sinal de vida para o vigia de travamentos (data/logs/physicflix.log)
+const beat = () => must("heartbeat", !document.hidden).catch(() => {});
+setInterval(() => { if (!document.hidden) beat(); }, 5000);
+document.addEventListener("visibilitychange", beat);
+
 (async () => {
   try {
     store.info = await must("app_info");
+    document.documentElement.classList.toggle("lite", !!store.info.prefs?.lite_mode);
     if (store.info.first_run) await openWizard();
     else await pickProfile();
     updateNotice();

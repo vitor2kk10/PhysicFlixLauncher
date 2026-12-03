@@ -37,6 +37,7 @@ export async function openBigPicture({ onSwitchProfile, onWizard, restoreFull = 
     <footer class="bp-hints">${HINTS}</footer>
   </div>`);
   document.body.appendChild(root);
+  document.body.classList.add("bp-open"); // pausa o fundo animado e esconde a tela de trás
   $(".bp-me", root).src = store.profile.avatar;
   bp = { root, section: 0, row: 0, cols: {}, rows: [], detail: null, bgFlip: 0, lastBg: "", onSwitchProfile, onWizard,
     set: { i: 0, data: null } };
@@ -71,6 +72,7 @@ export function closeBigPicture() {
   clearInterval(bp.set.poll);
   bp.off();
   bp = null;
+  document.body.classList.remove("bp-open");
   must("app_info").then((i) => native.setFullscreen(wasFull || i.prefs.start_fullscreen || !i.prefs.bp_exit_fullscreen))
     .catch(() => native.setFullscreen(wasFull));
   root.classList.remove("in");
@@ -370,6 +372,7 @@ function settingsItems() {
   pref("start_bigpicture", "Abrir direto no Big Picture", "Na próxima vez, o PhysicFlix já abre aqui, em tela cheia.");
   pref("start_fullscreen", "Abrir em tela cheia", "Também fora do Big Picture.");
   pref("bp_exit_fullscreen", "Sair da tela cheia ao fechar o Big Picture", "Desligado, a janela continua em tela cheia.");
+  pref("lite_mode", "Modo leve", "Desliga animações contínuas e o efeito de vidro. Use se o PC travar ou ficar lento.");
 
   group("Acervo");
   items.push({ kind: "act", act: "drives", label: "Procurar discos nos drives", desc: "Confere o que está no leitor de DVD/Blu-ray agora.", icon: "disc" });
@@ -453,6 +456,7 @@ async function settingsAction(a) {
     if (it.kind === "pref") {
       if (want === it.value) return;
       await must("prefs_save", { [it.key]: want });
+      if (it.key === "lite_mode") document.documentElement.classList.toggle("lite", want);
       return loadSettings(true);
     }
     if (it.kind === "fs") { await native.setFullscreen(want); return loadSettings(false); }

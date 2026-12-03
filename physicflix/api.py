@@ -2,8 +2,9 @@
 
 import os
 import threading
+import time
 
-from . import config, legacy, library, localfiles, network, player, setup_tools, tmdb, tools, winutil
+from . import config, crashlog, legacy, library, localfiles, network, player, setup_tools, tmdb, tools, winutil
 from .updater import updater
 from .author.common import AuthorError
 try:
@@ -16,7 +17,12 @@ VERSION = config.version()
 
 # preferências simples (liga/desliga) que a interface pode mudar
 PREFS = {"start_bigpicture": False, "start_fullscreen": False, "update_auto": True, "update_beta": None,
-         "bp_exit_fullscreen": True}
+         "bp_exit_fullscreen": True, "lite_mode": False}
+
+# Leitura dos drives: uma por vez. Um DVD girando pode segurar a leitura por vários segundos; sem a trava, as
+# consultas a cada 7 s se acumulavam (várias threads lendo o mesmo drive ao mesmo tempo).
+_drive_lock = threading.Lock()
+_drive_last = {"drives": [], "at": 0.0}
 
 
 def prefs():
@@ -112,6 +118,18 @@ class Api:
     def open_url(self, url):
         return _ok(opened=winutil.open_url(url))
 
+    def heartbeat(self, visible=True):
+        """Sinal de vida da interface (a cada 5 s). Com a janela escondida (VLC na frente, minimizada), o
+        navegador segura os timers: aí o vigia de travamento fica desligado."""
+        if visible:
+            crashlog.beat()
+        else:
+            crashlog._state["beat"] = 0.0
+        return _ok()
+
+    def open_log(self):
+        return _ok(opened=winutil.open_folder(crashlog.log_dir()), path=crashlog.path())
+
     def open_folder(self, path):
         return _ok(opened=winutil.open_folder(path))
 
@@ -181,10 +199,15 @@ class Api:
         return _ok(**library.catalog(pid))
 
     def scan_drives(self):
+        if not _drive_lock.acquire(blocking=False):  # já tem uma leitura em andamento: devolve a última
+            return _ok(drives=_drive_last["drives"], busy=True)
         try:
             drives = library.sync_drives()
+            _drive_last.update(drives=drives, at=time.time())
         except RuntimeError as e:
             return {"ok": False, "error": str(e)}
+        finally:
+            _drive_lock.release()
         return _ok(drives=drives)
 
     def enrich(self):

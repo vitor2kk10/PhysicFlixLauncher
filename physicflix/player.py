@@ -46,19 +46,51 @@ def _free_port():
         return s.getsockname()[1]
 
 
-def _status(port, password):
+def _status(port, password, command=None):
     token = base64.b64encode(f":{password}".encode()).decode()
-    req = urllib.request.Request(f"http://127.0.0.1:{port}/requests/status.json",
-                                 headers={"Authorization": f"Basic {token}"})
+    url = f"http://127.0.0.1:{port}/requests/status.json" + (f"?command={command}" if command else "")
+    req = urllib.request.Request(url, headers={"Authorization": f"Basic {token}"})
     with urllib.request.urlopen(req, timeout=2) as r:
         return json.loads(r.read().decode("utf-8", "replace"))
 
 
 def _base_args(vlc):
-    args = [vlc, "--fullscreen", "--play-and-exit", "--no-video-title-show"]
+    # --no-qt-privacy-ask: o VLC portátil abre uma janela de privacidade na 1ª vez, que atrapalhava a tela cheia
+    args = [vlc, "--fullscreen", "--play-and-exit", "--no-video-title-show", "--no-qt-privacy-ask"]
     if config.get("vlc_one_instance", False) is False:
         args.append("--no-one-instance")
     return args
+
+
+def _http_args():
+    port, password = _free_port(), secrets.token_hex(8)
+    return port, password, ["--extraintf=http", "--http-host=127.0.0.1", f"--http-port={port}",
+                            f"--http-password={password}"]
+
+
+def _force_fullscreen(proc, port, password, seconds=25):
+    """O --fullscreen às vezes é ignorado (preferências salvas do VLC, menu de DVD, 1ª abertura). Nos primeiros
+    segundos de reprodução, confere pela interface HTTP local e manda o VLC para a tela cheia se precisar."""
+    end = time.time() + seconds
+    playing = 0
+    while time.time() < end and proc.poll() is None:
+        time.sleep(1.5)
+        try:
+            st = _status(port, password)
+        except Exception:
+            continue
+        if st.get("state") != "playing":
+            playing = 0
+            continue
+        playing += 1
+        if st.get("fullscreen") in (True, 1, "true", "1"):
+            return
+        if playing >= 2:  # tocando há uns 3 s e ainda em janela: pede a tela cheia uma vez só
+            try:
+                _status(port, password, "fullscreen")
+            except Exception:
+                pass
+            return
 
 
 def play_disc(target):
@@ -77,11 +109,13 @@ def play_disc(target):
         mrl = "dvd:///" + target[:2] + "/"
         if os.path.isdir(os.path.join(target, "BDMV")):
             mrl = "bluray:///" + target[:2] + "/"
+    port, password, http = _http_args()
     try:
-        subprocess.Popen(_base_args(vlc) + [mrl], **_nowin())
-        return {"ok": True}
+        proc = subprocess.Popen(_base_args(vlc) + http + [mrl], **_nowin())
     except OSError as e:
         return {"ok": False, "error": str(e)}
+    threading.Thread(target=_force_fullscreen, args=(proc, port, password, 40), daemon=True).start()
+    return {"ok": True}
 
 
 def play_file(path, start_at=0, on_progress=None):
@@ -93,9 +127,8 @@ def play_file(path, start_at=0, on_progress=None):
         return {"ok": False, "error": "Arquivo não encontrado. Ele foi movido ou apagado?"}
     if os.path.isdir(path):
         return play_disc(path)
-    port, password = _free_port(), secrets.token_hex(8)
-    args = _base_args(vlc) + ["--extraintf=http", "--http-host=127.0.0.1", f"--http-port={port}",
-                              f"--http-password={password}"]
+    port, password, http = _http_args()
+    args = _base_args(vlc) + http
     if start_at and start_at > 5:
         args.append(f"--start-time={int(start_at)}")
     args.append(path)
@@ -105,6 +138,7 @@ def play_file(path, start_at=0, on_progress=None):
         return {"ok": False, "error": str(e)}
     with _lock:
         _state["proc"] = proc
+    threading.Thread(target=_force_fullscreen, args=(proc, port, password), daemon=True).start()
     if on_progress:
         threading.Thread(target=_watch, args=(proc, port, password, on_progress), daemon=True).start()
     return {"ok": True, "resumed_at": int(start_at or 0)}

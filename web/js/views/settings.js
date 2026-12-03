@@ -59,6 +59,9 @@ export async function openSettings(opts = {}) {
     <div class="search-row" style="margin-top:10px"><input class="input" data-legacy placeholder="caminho do acervo.db (vazio = procurar ao lado)">
       ${native.ready ? `<button class="btn btn-glass btn-sm" data-pick-db>Escolher…</button>` : ""}
       <button class="btn btn-glass btn-sm" data-import>${icon("upload")} Importar</button></div>
+    <div class="section-title">Diagnóstico<span class="line"></span></div>
+    <div class="search-row"><span class="hint grow">Se o PhysicFlix travar ou fechar sozinho, o que aconteceu fica gravado em data/logs/physicflix.log. Mande esse arquivo para análise.</span>
+      <button class="btn btn-glass btn-sm" data-open-log>${icon("folder")} Abrir pasta do registro</button></div>
     <div class="foot"><button class="btn btn-ghost" data-cancel>Fechar</button><button class="btn btn-primary" data-save>Salvar</button></div>`, { onClose: opts.onClose });
   const s = m.sheet;
   const jump = (k) => $(`[data-sec="${k}"]`, s)?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -125,6 +128,10 @@ export async function openSettings(opts = {}) {
   if (pmk) pmk.onclick = async () => { const p = await native.chooseFile("exe"); if (p) $("[data-mkv]", s).value = p; };
 
   $("[data-cancel]", s).onclick = () => { clearInterval(poll); m.close(); };
+  $("[data-open-log]", s).onclick = async () => {
+    const r = await must("open_log").catch(fail);
+    if (r && !r.opened) toast(`Registro em: ${r.path}`, "ok", 8000);
+  };
   const pv = $("[data-pick-vlc]", s);
   if (pv) pv.onclick = async () => { const p = await native.chooseFile("exe"); if (p) $("[name=vlc_path]", s).value = p; };
   const pd = $("[data-pick-db]", s);

@@ -86,9 +86,11 @@ function startDrivePolling() {
   pollTimer = setInterval(() => { if (!document.hidden) scan(false); }, 7000);
 }
 
+let scanning = false;
 async function scan(manual) {
   const pill = $(".drive-pill", ui?.screen || document);
-  if (!pill) return;
+  if (!pill || scanning) return; // a leitura anterior ainda não voltou (disco girando)
+  scanning = true;
   if (manual) pill.classList.add("busy");
   try {
     const r = await must("scan_drives");
@@ -107,6 +109,7 @@ async function scan(manual) {
       } else if (manual) toast(r.drives.length ? "Drives verificados." : "Nenhum drive óptico encontrado.");
     }
   } catch (e) { if (manual) fail(e); }
+  scanning = false;
   pill.classList.remove("busy");
 }
 

@@ -122,13 +122,17 @@ export function mountStartup(box, prefs) {
   box.innerHTML =
     optRow("start_bigpicture", "Abrir direto no modo Big Picture", "Bom para PC ligado na TV com controle.", prefs.start_bigpicture) +
     optRow("start_fullscreen", "Abrir em tela cheia", "Mesmo fora do Big Picture. F11 liga/desliga a qualquer hora.", prefs.start_fullscreen) +
-    optRow("bp_exit_fullscreen", "Sair da tela cheia ao fechar o Big Picture", "Desligado, a janela continua em tela cheia.", prefs.bp_exit_fullscreen);
+    optRow("bp_exit_fullscreen", "Sair da tela cheia ao fechar o Big Picture", "Desligado, a janela continua em tela cheia.", prefs.bp_exit_fullscreen) +
+    optRow("lite_mode", "Modo leve", "Desliga animações contínuas e o efeito de vidro. Use se o PC travar ou ficar lento.", prefs.lite_mode);
   bindPrefs(box);
 }
 
 export function bindPrefs(box) {
   $$("[data-pref]", box).forEach((c) => (c.onchange = async () => {
-    try { await must("prefs_save", { [c.dataset.pref]: c.checked }); } catch (e) { fail(e); c.checked = !c.checked; }
+    try {
+      await must("prefs_save", { [c.dataset.pref]: c.checked });
+      if (c.dataset.pref === "lite_mode") document.documentElement.classList.toggle("lite", c.checked);
+    } catch (e) { fail(e); c.checked = !c.checked; }
   }));
 }
 

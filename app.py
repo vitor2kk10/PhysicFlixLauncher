@@ -14,7 +14,7 @@ import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from physicflix import api as api_mod, config, db, fullscreen, server, setup_tools  # noqa: E402
+from physicflix import api as api_mod, config, crashlog, db, fullscreen, server, setup_tools  # noqa: E402
 from physicflix.updater import updater  # noqa: E402
 
 
@@ -90,6 +90,10 @@ def _tools_requested_by_installer():
 
 def main():
     config.ensure_dirs()
+    try:
+        crashlog.setup()
+    except OSError:
+        pass
     db.init()
     api = api_mod.Api()
     api.startup()
@@ -126,9 +130,11 @@ def main():
     updater.quit = bridge.quit
 
     def on_shown():
-        fullscreen.Guard(bridge.window, lambda: bridge.fs).start()
+        fullscreen.Guard("PhysicFlix", lambda: bridge.fs).start()
+        crashlog.start_watchdog()
     bridge.window.events.shown += on_shown
     webview.start()
+    crashlog.log.info("janela fechada")
 
 
 if __name__ == "__main__":
