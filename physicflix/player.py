@@ -27,12 +27,14 @@ _lock = threading.Lock()
 
 def find_vlc():
     saved = config.get("vlc_path")
-    if saved and os.path.isfile(saved):
+    portable = os.path.join(config.TOOLS_DIR, "VLC", "vlc.exe")  # baixado por versões antigas do instalador automático
+    in_tools = saved and os.path.normcase(os.path.abspath(saved)).startswith(os.path.normcase(os.path.abspath(config.TOOLS_DIR)))
+    if saved and os.path.isfile(saved) and not in_tools:
         return saved
     exe = shutil.which("vlc")
     if exe:
         return exe
-    portable = os.path.join(config.TOOLS_DIR, "VLC", "vlc.exe")  # baixado pelo instalador automático
+    # o VLC instalado no Windows vem antes do portátil: o portátil não tocava o filme de alguns DVDs
     for p in _WIN_PATHS + (portable,):
         if os.path.isfile(p):
             return p

@@ -52,7 +52,7 @@ const FOCUSABLE = "button:not([disabled]), [tabindex='0'], input:not([type=hidde
 
 export function focusables(scope) {
   return [...scope.querySelectorAll(FOCUSABLE)].filter((el) => {
-    if (el.closest(".hidden")) return false;
+    if (el.closest(".hidden") || el.getAttribute("tabindex") === "-1") return false; // -1: só para o mouse
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0;
   });
@@ -86,4 +86,35 @@ export function moveFocus(dir, scope) {
 export function focusEl(el) {
   el.focus({ preventScroll: true });
   el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+}
+
+// ◀ ▶ do controle em campos de valor: muda o valor em vez de sair do campo.
+// select: opção anterior/seguinte · número: -1/+1 · [data-spin]: avisa com o evento "pf:spin" (detail = -1 ou 1)
+export function adjustValue(el, dir) {
+  if (!el) return false;
+  const d = dir === "left" ? -1 : dir === "right" ? 1 : 0;
+  if (!d) return false;
+  if (el.tagName === "SELECT") {
+    const n = el.options.length;
+    if (!n) return true;
+    let i = el.selectedIndex;
+    do { i += d; } while (i >= 0 && i < n && el.options[i].disabled);
+    if (i < 0 || i >= n) return true;
+    el.selectedIndex = i;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+  if (el.tagName === "INPUT" && el.type === "number") {
+    if (!el.value) el.value = el.min || "0";
+    try { d > 0 ? el.stepUp() : el.stepDown(); } catch { el.value = String((+el.value || 0) + d); }
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+  if (el.hasAttribute?.("data-spin")) {
+    el.dispatchEvent(new CustomEvent("pf:spin", { detail: d }));
+    return true;
+  }
+  return false;
 }

@@ -1,6 +1,7 @@
 // Ponto de entrada: escolha de perfil, casca principal, controle e Big Picture.
 import { launch, must, native } from "./api.js";
-import { focusEl, focusables, initGamepad, moveFocus } from "./input.js";
+import { adjustValue, focusEl, focusables, initGamepad, moveFocus } from "./input.js";
+import { openKeyboard, wantsKeyboard } from "./osk.js";
 import { refresh, store } from "./store.js";
 import { $$, fail, toast } from "./ui.js";
 import { bigPictureOpen, closeBigPicture, openBigPicture } from "./views/bigpicture.js";
@@ -75,10 +76,16 @@ window.addEventListener("pf:input", (e) => {
   const a = e.detail.action;
   const overlays = $$(".overlay");
   const scope = overlays.at(-1) || app;
+  const cur = document.activeElement;
+  const inScope = cur && cur !== document.body && scope.contains(cur);
+  if ((a === "left" || a === "right") && inScope && adjustValue(cur, a)) return;
   if (["up", "down", "left", "right"].includes(a)) return moveFocus(a, scope);
   if (a === "ok") {
-    const el = document.activeElement;
-    if (el && scope.contains(el) && el !== document.body) el.click();
+    const el = cur;
+    if (inScope && wantsKeyboard(el)) openKeyboard(el);  // campo de texto: abre o teclado na tela
+    else if (inScope && el.tagName === "SELECT") adjustValue(el, "right");
+    else if (inScope && el.hasAttribute("data-spin")) el.dispatchEvent(new CustomEvent("pf:spin", { detail: 1 }));
+    else if (inScope) el.click();
     else { const f = focusables(scope)[0]; if (f) focusEl(f); }
     return;
   }

@@ -43,5 +43,9 @@ export const native = {
     return !!document.fullscreenElement;
   },
   async toggleFullscreen() { return this.setFullscreen(!(await this.isFullscreen())); },
-  async quit() { if (this.ready && window.pywebview.api.quit) await window.pywebview.api.quit(); else window.close(); },
+  async quit() {
+    // pelo servidor primeiro: funciona mesmo se a ponte nativa ainda não carregou
+    try { await call("app_quit"); return; } catch { /* segue */ }
+    if (this.ready && window.pywebview.api.quit) await window.pywebview.api.quit(); else window.close();
+  },
 };

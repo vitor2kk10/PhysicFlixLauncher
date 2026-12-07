@@ -57,6 +57,12 @@ def setup():
     log.info("PhysicFlix %s iniciando (Python %s, %s)", config.version(), sys.version.split()[0], sys.platform)
 
 
+def alive(limit=20):
+    """A interface mandou sinal de vida há pouco? (antes do primeiro sinal, conta como viva)."""
+    b = _state["beat"]
+    return not b or time.time() - b < limit
+
+
 def beat():
     _state["beat"] = time.time()
     _state["reported"] = False
@@ -64,10 +70,20 @@ def beat():
 
 def start_watchdog(limit=45):
     """Avisa no log quando a interface para de mandar sinal de vida (travou ou o motor da página caiu)."""
+    started = time.time()
+
     def loop():
+        first = True
         while True:
             time.sleep(5)
             b = _state["beat"]
+            if first and not b and time.time() - started > limit:
+                first = False
+                log.warning("a interface não deu sinal de vida em %d s desde que a janela abriu; threads:", limit)
+                if _state["file"]:
+                    faulthandler.dump_traceback(_state["file"], all_threads=True)
+            if b:
+                first = False
             if b and not _state["reported"] and time.time() - b > limit:
                 _state["reported"] = True
                 log.warning("a interface está sem responder há %d s; estado das threads:", int(time.time() - b))

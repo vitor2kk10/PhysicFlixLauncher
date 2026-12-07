@@ -76,15 +76,16 @@ PACKAGES = {
         "check": ["tsMuxeR.exe"],
     },
     "vlc": {
-        "name": "VLC media player (portátil)",
+        # O instalador oficial, não o zip: o VLC portátil chegava ao menu do DVD mas não tocava o filme no
+        # PC de testes, enquanto o instalado normalmente tocava. Pede permissão de administrador uma vez.
+        "name": "VLC media player (instalador oficial)",
         "for": "tocar discos e arquivos",
         "license": "GPLv2 · videolan.org",
         "videolan": {"index": "https://download.videolan.org/pub/videolan/vlc/last/win64/",
-                     "asset": r"vlc-(\d+(?:\.\d+)+)-win64\.zip", "fallback": "3.0.21"},
+                     "asset": r"vlc-(\d+(?:\.\d+)+)-win64\.exe", "ext": "exe", "fallback": "3.0.21"},
         "sha256": None,
         "dest": "VLC",
-        "strip_top": True,          # o zip tem uma pasta raiz vlc-3.0.x/
-        "keep": None,               # o VLC precisa de tudo (plugins, locale…)
+        "installer": True,
         "check": ["vlc.exe", "libvlc.dll"],
         "player": True,
     },
@@ -122,6 +123,8 @@ def supported():
 
 def installed(key):
     p = PACKAGES[key]
+    if p.get("installer"):  # instalado no Windows (Arquivos de Programas), não na pasta tools
+        return bool(system_copy(key))
     root = os.path.join(tools_dir(), p["dest"])
     return all(os.path.isfile(os.path.join(root, c)) for c in p["check"])
 
@@ -199,7 +202,8 @@ def _get_text(url):
 
 def _resolve_videolan(v, pinned):
     """VLC: pega o zip mais novo da pasta 'last' e o .sha256 que a VideoLAN publica ao lado dele."""
-    if pinned.get("url") and pinned.get("sha256"):
+    ext = v.get("ext", "zip")
+    if pinned.get("url") and pinned.get("sha256") and pinned["url"].endswith("." + ext):
         return pinned["url"], pinned["sha256"], os.path.basename(pinned["url"])
     try:
         found = set(re.findall(r'href="(' + v["asset"] + r')"', _get_text(v["index"])))
@@ -207,7 +211,7 @@ def _resolve_videolan(v, pinned):
     except OSError:
         ver = None
     ver = ver or v["fallback"]
-    fname = f"vlc-{ver}-win64.zip"
+    fname = f"vlc-{ver}-win64.{ext}"
     # endereço da versão (não o da pasta "last"), para o link fixado continuar valendo depois
     base = f"https://download.videolan.org/pub/videolan/vlc/{ver}/win64/"
     url = base + fname
@@ -223,15 +227,19 @@ def _resolve_videolan(v, pinned):
 # ----------------------------------------------------------------------
 # download + verificação + extração
 # ----------------------------------------------------------------------
-def _download(url, dest, on_progress=None, cancel=None):
+def _download(url, dest, on_progress=None, cancel=None, max_seconds=None):
+    """Baixa calculando o SHA-256. max_seconds: desiste se demorar mais que isso (espelho lento ou travado)."""
     req = urllib.request.Request(url, headers={"User-Agent": UA})
     h = hashlib.sha256()
+    t0 = time.monotonic()
     with urllib.request.urlopen(req, timeout=60) as r, open(dest, "wb") as f:
         total = int(r.headers.get("Content-Length") or 0)
         done = 0
         while True:
             if cancel is not None and cancel.is_set():
                 raise SetupError("Cancelado.")
+            if max_seconds and time.monotonic() - t0 > max_seconds:
+                raise SetupError(f"Download lento demais ({done // 1048576} MB em {int(max_seconds)} s): {url}")
             chunk = r.read(1 << 16)
             if not chunk:
                 break
@@ -305,6 +313,8 @@ def install(key, log=print, on_progress=None, cancel=None, force=False):
         got = _download(url, zpath, on_progress, cancel)
         if got.lower() != expected.lower():
             raise SetupError(f"{p['name']}: o arquivo baixado não confere (SHA-256 diferente). Nada foi instalado.")
+        if p.get("installer"):
+            return _run_installer(p, zpath, log, key)
         log(f"{p['name']}: SHA-256 conferido. Extraindo…")
         _extract(zpath, p, final_dir)
     finally:
@@ -313,23 +323,60 @@ def install(key, log=print, on_progress=None, cancel=None, force=False):
     return final_dir
 
 
-def pin(keys=None):
-    """Para quem distribui: baixa, calcula os SHA-256 e grava tools/pinned.json."""
+def _run_installer(p, exe, log, key):
+    """Roda o instalador oficial em modo silencioso (o Windows pede permissão de administrador)."""
+    from . import winutil
+    log(f"{p['name']}: SHA-256 conferido. Instalando — confirme a permissão do Windows…")
+    # NSIS da VideoLAN: /S silencioso, /L=1046 português do Brasil
+    st, code = winutil.run_as_admin(exe, "/L=1046 /S", timeout=600, cwd=os.path.dirname(exe))
+    if st == "cancelled":
+        raise SetupError("instalação do VLC cancelada (a permissão do Windows foi negada).")
+    if st != "ok":
+        raise SetupError(f"o instalador do VLC não terminou ({st.replace('error:', '')}).")
+    for _ in range(20):  # o instalador pode terminar um instante antes dos arquivos aparecerem
+        found = system_copy(key)
+        if found:
+            log(f"{p['name']}: instalado em {os.path.dirname(found)}.")
+            return os.path.dirname(found)
+        time.sleep(0.5)
+    raise SetupError(f"o instalador do VLC terminou (código {code}), mas não achei o vlc.exe em Arquivos de Programas.")
+
+
+def pin(keys=None, max_seconds=420):
+    """Para quem distribui: baixa, calcula os SHA-256 e grava tools/pinned.json.
+    Sem pacotes na linha de comando, fixa só os do GitHub (os únicos que podem não ter hash publicado):
+    o DVDStyler já tem o hash no código e o VLC confere pelo .sha256 da VideoLAN na hora de instalar."""
     data = _pinned()
-    for key in keys or PACKAGES:
-        url, expected, fname = resolve(key)
-        tmp = tempfile.mkdtemp(prefix="pf-pin-")
+    keys = keys or [k for k, p in PACKAGES.items() if "github" in p]
+    failed = []
+    for key in keys:
+        print(f"{key}: procurando a versão…", flush=True)
         try:
-            got = _download(url, os.path.join(tmp, fname))
-        finally:
-            shutil.rmtree(tmp, ignore_errors=True)
-        if expected and got.lower() != expected.lower():
-            raise SetupError(f"{key}: o hash calculado não bate com o publicado. Não fixei.")
+            url, expected, fname = resolve(key)
+            print(f"{key}: baixando {url}", flush=True)
+            tmp = tempfile.mkdtemp(prefix="pf-pin-")
+            last = [0.0]
+
+            def bar(done, total):
+                if time.monotonic() - last[0] > 15:
+                    last[0] = time.monotonic()
+                    print(f"  {done / 1048576:.0f} MB" + (f" de {total / 1048576:.0f} MB" if total else ""), flush=True)
+            try:
+                got = _download(url, os.path.join(tmp, fname), bar, max_seconds=max_seconds)
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
+            if expected and got.lower() != expected.lower():
+                raise SetupError("o hash calculado não bate com o publicado")
+        except (SetupError, OSError) as e:
+            print(f"{key}: NÃO fixado ({e}). O app confere pelo hash publicado na hora de instalar.", flush=True)
+            failed.append(key)
+            continue
         tag = re.search(r"/releases/download/([^/]+)/", url)
         data[key] = {"url": url, "sha256": got, "pinned_at": time.strftime("%Y-%m-%d"), **({"tag": tag.group(1)} if tag else {})}
-        print(f"{key}: {got}")
+        print(f"{key}: {got}", flush=True)
     with open(os.path.join(tools_dir(), PIN_FILE), "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
+    return failed
 
 
 # ----------------------------------------------------------------------
@@ -406,8 +453,8 @@ def _run(keys, force):
 def main(argv):
     force = "--force" in argv
     if "--pin" in argv:
-        pin([a for a in argv if a in PACKAGES] or None)
-        return 0
+        failed = pin([a for a in argv if a in PACKAGES] or None)
+        return 1 if failed else 0
     keys = [a for a in argv if a in PACKAGES] or list(PACKAGES)
     if not supported():
         print("A instalação automática é para Windows 64 bits.")

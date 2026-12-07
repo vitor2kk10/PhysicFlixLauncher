@@ -14,6 +14,7 @@ export const optRow = (key, title, desc, on) => `<label class="opt">
 // VLC (player) + ffmpeg, DVDStyler (dvdauthor/spumux/mkisofs) e tsMuxeR, baixados das fontes oficiais.
 export function mountSetup(box, { compact = false, onChange } = {}) {
   let poll = null;
+  let picked = null;
   const paint = (r) => {
     if (!alive(box)) return clearInterval(poll);
     if (!r.supported) {
@@ -22,22 +23,40 @@ export function mountSetup(box, { compact = false, onChange } = {}) {
     }
     const j = r.job;
     const missing = r.packages.filter((p) => !p.installed && !p.system);
+    // o que vai ser instalado: começa com tudo que falta marcado; a pessoa desmarca o que não quer
+    if (!picked) picked = new Set(missing.map((p) => p.key));
+    for (const k of [...picked]) if (!missing.some((p) => p.key === k)) picked.delete(k);
+    const labelFor = (n) => !missing.length ? "Reinstalar" : n === missing.length && n === r.packages.length ? "Instalar tudo"
+      : n === 0 ? "Marque o que instalar" : `Instalar ${n === 1 ? "o marcado" : `os ${n} marcados`}`;
+    const n = picked.size;
+    const label = labelFor(n);
     box.innerHTML = `
       <div class="setup-head"><div><b>Instalação automática</b>
-        <span class="hint">Baixa das fontes oficiais (videolan.org, ffmpeg.org, SourceForge, GitHub), confere o SHA-256 e guarda tudo na pasta tools do PhysicFlix. Não pede administrador.</span></div>
+        <span class="hint">Marque só o que você quer. Baixa das fontes oficiais (videolan.org, ffmpeg.org, SourceForge, GitHub) e confere o SHA-256. O VLC usa o instalador oficial e o Windows pede permissão uma vez; o resto fica na pasta tools do PhysicFlix.</span></div>
         ${j.running ? `<button class="btn btn-glass btn-sm" data-setup-cancel>Cancelar</button>`
-          : `<button class="btn ${missing.length ? "btn-primary" : "btn-glass"} btn-sm" data-setup-go>${icon("download")} ${missing.length ? (missing.length === r.packages.length ? "Instalar tudo" : "Instalar o que falta") : "Reinstalar"}</button>`}</div>
+          : `<button class="btn ${missing.length ? "btn-primary" : "btn-glass"} btn-sm" data-setup-go ${missing.length && !n ? "disabled" : ""}>${icon("download")} ${label}</button>`}</div>
       <div class="setup-list">${r.packages.map((p) => {
         const res = j.results?.[p.key];
-        const state = j.running && j.current === p.key ? `<span class="spinner"></span>` : (p.installed || p.system) ? icon("check") : res && res !== "ok" ? icon("x") : icon("disc");
+        const done = p.installed || p.system;
+        const busy = j.running && j.current === p.key;
+        const state = busy ? `<span class="spinner"></span>` : done ? icon("check") : res && res !== "ok" ? icon("x") : "";
+        const box_ = !done && !j.running ? `<input type="checkbox" data-pick="${p.key}" ${picked.has(p.key) ? "checked" : ""} aria-label="Instalar ${esc(p.name)}">` : state;
         const where = p.system ? ` · já instalado no Windows` : "";
-        return `<div class="setup-item ${p.installed || p.system ? "ok" : ""}">${state}<span class="grow"><b>${esc(p.name)}</b><span class="hint">${esc(p.for)}${where}${compact ? "" : ` · ${esc(p.license)}`}</span>
-          ${res && res !== "ok" ? `<span class="err">${esc(res)}</span>` : ""}</span></div>`;
+        return `<label class="setup-item ${done ? "ok" : ""} ${!done && !j.running ? "pickable" : ""}">${box_}<span class="grow"><b>${esc(p.name)}</b><span class="hint">${esc(p.for)}${where}${compact ? "" : ` · ${esc(p.license)}`}</span>
+          ${res && res !== "ok" ? `<span class="err">${esc(res)}</span>` : ""}</span></label>`;
       }).join("")}</div>
       ${j.running ? `<div class="bar setup-bar"><i style="width:${j.percent}%"></i></div><span class="hint">${esc(j.log.at(-1) || "Começando…")}</span>` : ""}`;
+    box.querySelectorAll("[data-pick]").forEach((c) => {
+      c.onchange = () => {
+        c.checked ? picked.add(c.dataset.pick) : picked.delete(c.dataset.pick);
+        const b = $("[data-setup-go]", box);  // só o botão muda: o foco (mouse ou controle) fica onde está
+        if (b) { b.disabled = !picked.size; b.innerHTML = `${icon("download")} ${labelFor(picked.size)}`; }
+      };
+    });
     const go = $("[data-setup-go]", box);
     if (go) go.onclick = async () => {
-      const keys = missing.length ? missing.map((p) => p.key) : r.packages.filter((p) => !p.system).map((p) => p.key);
+      const keys = missing.length ? [...picked] : r.packages.filter((p) => !p.system).map((p) => p.key);
+      if (!keys.length) return;
       try { await must("setup_start", keys, !missing.length); watch(); } catch (e) { fail(e); }
     };
     const c = $("[data-setup-cancel]", box);

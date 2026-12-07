@@ -4,7 +4,7 @@ import json
 import os
 import threading
 
-from . import db, legacy, naming, scanner, tmdb
+from . import db, fsprobe, legacy, naming, scanner, tmdb
 
 AVATAR_MAX = 400_000  # ~300 KB de imagem em data URL
 
@@ -130,8 +130,9 @@ def catalog(pid):
             "ORDER BY f.season_number, f.episode, f.name", (pid,)))
         users = _user_title_map(c, pid)
 
+    present = fsprobe.exists_many([f["path"] for f in files])
     for f in files:
-        f["exists"] = os.path.exists(f["path"])
+        f["exists"] = present[f["path"]]
         f["progress"] = None
         upd = f.pop("p_updated")
         if upd is not None:

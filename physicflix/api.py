@@ -33,6 +33,9 @@ def prefs():
     return out
 
 
+hooks = {"quit": lambda: os._exit(0)}  # trocado pelo app.py para fechar a janela direitinho
+
+
 def _ok(**kw):
     return {"ok": True, **kw}
 
@@ -48,19 +51,25 @@ class Api:
     def startup(self):
         self._legacy_result = legacy.auto_import()
         _adopt_legacy_settings()
+        # ler a unidade de disco pode demorar (disco girando): nada disso segura a abertura da janela
+        threading.Thread(target=self._bg_startup, daemon=True, name="startup").start()
+        updater.start()
+
+    def _bg_startup(self):
         try:
             library.sync_drives()
         except Exception:
             pass
-        threading.Thread(target=self._bg_startup, daemon=True).start()
-        updater.start()
-
-    def _bg_startup(self):
         try:
             localfiles.scan()
         except Exception:
             pass
         library.enrich_missing()
+
+    def app_quit(self):
+        """Fecha o app pelo servidor (funciona mesmo se a ponte da janela não carregou)."""
+        hooks["quit"]()
+        return _ok()
 
     def app_info(self):
         cfg = config.load()

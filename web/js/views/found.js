@@ -73,8 +73,8 @@ export async function discFound(disc) {
 
   s.querySelector(".found").innerHTML = `${hero(best, disc, have ? "Já está no seu acervo · este disco entra junto" : "Disco identificado")}
     ${kind === "series" ? `<div class="found-steps">
-      <div class="stepper"><span>Temporada</span><button class="icon-btn" data-s="-1">${icon("left")}</button><b data-season></b><button class="icon-btn" data-s="1">${icon("right")}</button></div>
-      <div class="stepper"><span>Disco</span><button class="icon-btn" data-d="-1">${icon("left")}</button><b data-discn></b><button class="icon-btn" data-d="1">${icon("right")}</button></div>
+      <div class="stepper" tabindex="0" data-spin="season" aria-label="Temporada (use ◀ ▶)"><span>Temporada</span><button class="icon-btn" tabindex="-1" data-s="-1">${icon("left")}</button><b data-season></b><button class="icon-btn" tabindex="-1" data-s="1">${icon("right")}</button></div>
+      <div class="stepper" tabindex="0" data-spin="disc" aria-label="Disco (use ◀ ▶)"><span>Disco</span><button class="icon-btn" tabindex="-1" data-d="-1">${icon("left")}</button><b data-discn></b><button class="icon-btn" tabindex="-1" data-d="1">${icon("right")}</button></div>
     </div>` : ""}
     <div class="foot found-foot">
       <button class="btn btn-ghost btn-danger left" data-remove>${icon("trash")} Remover</button>
@@ -87,13 +87,23 @@ export async function discFound(disc) {
     if (se) se.textContent = seasonLabel();
     if (dn) dn.textContent = `Disco ${st.disc}`;
   };
-  $$("[data-s]", s).forEach((b) => (b.onclick = () => {
+  const stepSeason = (d) => {
     const nums = seasons.length ? seasons.map((x) => x.season_number) : Array.from({ length: 30 }, (_, i) => i + 1);
     const i = Math.max(0, nums.indexOf(st.season));
-    st.season = nums[Math.min(nums.length - 1, Math.max(0, i + +b.dataset.s))];
+    st.season = nums[Math.min(nums.length - 1, Math.max(0, i + d))];
     paint();
-  }));
-  $$("[data-d]", s).forEach((b) => (b.onclick = () => { st.disc = Math.max(1, st.disc + +b.dataset.d); paint(); }));
+  };
+  const stepDisc = (d) => { st.disc = Math.max(1, st.disc + d); paint(); };
+  // mouse: setas · controle/teclado: o próprio quadro recebe o foco e muda com ◀ ▶
+  $$("[data-s]", s).forEach((b) => (b.onclick = () => stepSeason(+b.dataset.s)));
+  $$("[data-d]", s).forEach((b) => (b.onclick = () => stepDisc(+b.dataset.d)));
+  $$("[data-spin]", s).forEach((box) => {
+    const step = box.dataset.spin === "season" ? stepSeason : stepDisc;
+    box.addEventListener("pf:spin", (e) => step(e.detail));
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); e.stopPropagation(); step(e.key === "ArrowLeft" ? -1 : 1); }
+    });
+  });
   paint();
   $("[data-later]", s).onclick = () => m.close();
   $("[data-other]", s).onclick = () => { m.close(); identifyDisc(disc); };

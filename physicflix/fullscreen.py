@@ -60,8 +60,9 @@ def find_hwnd(title):
 
 
 class Guard:
-    def __init__(self, title, is_full, interval=2.0):
+    def __init__(self, title, is_full, interval=2.0, alive=None):
         self.title, self.is_full, self.interval = title, is_full, interval
+        self.alive = alive or (lambda: True)  # interface travada: não fica brigando com o Windows
         self.hwnd = None
 
     def fix(self):
@@ -70,7 +71,7 @@ class Guard:
         class MONITORINFO(ctypes.Structure):
             _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
                         ("dwFlags", wintypes.DWORD)]
-        if not self.is_full():
+        if not self.is_full() or not self.alive():
             return False
         u = _user32()
         if not self.hwnd or not u.IsWindow(self.hwnd):

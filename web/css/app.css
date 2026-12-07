@@ -382,7 +382,9 @@ select.input option { background: var(--bg-2); }
   .avatar-grid { grid-template-columns: repeat(4, 1fr); }
   .drive-pill span { display: none; }
 }
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+/* sem @media (prefers-reduced-motion): o Windows com "efeitos de animação" desligados (comum em PC de testes,
+   área de trabalho remota ou modo desempenho) matava todas as transições do Big Picture. Quem quiser menos
+   movimento usa o Modo leve. */
 
 /* --- Big Picture ---------------------------------------------------------- */
 .bp { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow: hidden; opacity: 0; transform: scale(1.03); transition: opacity .45s var(--ease), transform .55s var(--ease); --bp-card: min(clamp(150px, 11.5vw, 230px), calc((44vh - 132px) / 1.78)); }
@@ -610,6 +612,9 @@ input.input.mini[type=number] { width: 72px; }
 .setup-item.ok > svg { color: var(--teal); }
 .setup-item .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .setup-item .err { color: var(--rose); font-size: 12.5px; }
+.setup-item.pickable { cursor: pointer; padding: 6px 8px; margin: 0 -8px; border-radius: 10px; }
+.setup-item.pickable:hover, .setup-item.pickable:focus-within { background: rgba(255,255,255,.06); }
+.setup-item > input[type=checkbox] { width: 18px; height: 18px; flex: none; accent-color: var(--teal); margin: 0; }
 .setup-bar { height: 8px; border-radius: 8px; background: rgba(255,255,255,.08); overflow: hidden; }
 .setup-bar i { display: block; height: 100%; background: var(--grad); transition: width .5s var(--ease); }
 
@@ -773,3 +778,49 @@ html.lite .aurora i { animation: none !important; }
 html.lite .glass, html.lite .btn-glass, html.lite .overlay { background-color: rgba(16,18,26,.94); }
 html.lite .grain { display: none; }
 .search-row .grow { flex: 1; align-self: center; }
+
+/* ---- controle: campos que mudam com ◀ ▶ ---- */
+.stepper[tabindex] { border-radius: 14px; outline: none; transition: box-shadow .2s, background .2s; }
+.stepper[tabindex]:focus { box-shadow: 0 0 0 2px var(--teal); background: rgba(255,255,255,.05); }
+select.input:focus, input[type=number].input:focus { box-shadow: 0 0 0 2px var(--teal); }
+
+/* ---- teclado na tela ---- */
+.overlay .osk-sheet { width: min(980px, 96vw); margin-top: auto; margin-bottom: 4vh; padding: 22px 24px 18px; border-radius: 26px;
+  background: rgba(14,16,24,.97); border: 1px solid rgba(255,255,255,.08); box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+.osk-head { margin-bottom: 14px; }
+.osk-text { margin-top: 8px; min-height: 52px; padding: 12px 18px; border-radius: 14px; background: rgba(255,255,255,.07); font-size: 24px; font-weight: 600;
+  white-space: pre-wrap; word-break: break-all; }
+.osk-caret { display: inline-block; width: 2px; height: 1.05em; margin-left: 2px; vertical-align: -3px; background: var(--teal); animation: osk-blink 1s steps(1) infinite; }
+@keyframes osk-blink { 50% { opacity: 0; } }
+.osk-keys { display: flex; flex-direction: column; gap: 8px; }
+.osk-row { display: flex; gap: 8px; justify-content: center; }
+.osk-actions { margin-top: 8px; }
+.osk-key { flex: 1; min-width: 0; height: 54px; border: 0; border-radius: 12px; background: rgba(255,255,255,.08); color: var(--ink); font: inherit; font-size: 21px;
+  font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px; transition: background .15s, transform .15s; }
+.osk-key svg { width: 18px; height: 18px; }
+.osk-key.wide { flex: 1.6; font-size: 16px; }
+.osk-key.space { flex: 4; font-size: 16px; color: var(--ink-2); }
+.osk-key.ok { background: var(--teal); color: #07120f; }
+.osk-key.on { background: rgba(255,255,255,.22); }
+.osk-key:hover { background: rgba(255,255,255,.16); }
+.osk-key:focus { outline: none; background: #fff; color: #0b0c12; transform: scale(1.06); }
+.osk-hints { display: flex; gap: 22px; justify-content: flex-end; margin-top: 14px; font-size: 13.5px; color: var(--ink-2); }
+.osk-hints span { display: inline-flex; align-items: center; gap: 8px; }
+
+/* ---- Big Picture: busca e mouse ---- */
+.bp-search { position: absolute; z-index: 3; left: 64px; top: 13vh; width: min(720px, 60vw); display: flex; align-items: center; gap: 14px; padding: 14px 22px;
+  border-radius: 18px; background: rgba(255,255,255,.08); border: 2px solid transparent; transition: border-color .25s, background .25s, transform .3s var(--spring); }
+.bp-search svg { width: 26px; height: 26px; flex: none; color: var(--ink-2); }
+.bp-search input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--ink); font: inherit; font-size: 24px; font-weight: 600; }
+.bp-search-hint { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ink-3); opacity: 0; transition: opacity .25s; }
+.bp-search.on { border-color: #fff; background: rgba(255,255,255,.14); transform: scale(1.02); }
+.bp-search.on .bp-search-hint { opacity: 1; }
+.bp.searching .bp-info { top: 25vh; }
+.bp.searching .bp-info h1 { font-size: clamp(32px, 3.4vw, 58px); }
+.bp-tabs [data-tabs] span, .bp-key, .bp-hints span[data-a], .bp-card, .bp-item, .bp-search { cursor: pointer; }
+.bp-tabs [data-tabs] span:not(.on):hover { color: var(--ink); background: rgba(255,255,255,.08); }
+.bp-hints span[data-a]:hover { color: var(--ink); }
+.bp-card:not(.on):hover .bp-poster { outline: 2px solid rgba(255,255,255,.35); outline-offset: 2px; }
+.bp-item:not(.on):hover { background: rgba(255,255,255,.07); }
+.bp-arrow { display: inline-block; padding: 2px 6px; border-radius: 6px; font-weight: 700; }
+.bp-arrow:hover { background: rgba(255,255,255,.15); color: var(--ink); }

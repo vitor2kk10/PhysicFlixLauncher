@@ -3,21 +3,25 @@ import { must, native } from "../api.js";
 import { byId, onChange, refresh, sortTitles, store, subtitle } from "../store.js";
 import { $, $$, el, esc, fail, fmtDur, icon, toast } from "../ui.js";
 import { play, playDisc, playFile } from "./detail.js";
+import { keyboardOpen, openKeyboard } from "../osk.js";
 
 const SECTIONS = [
   ["home", "Início"], ["movies", "Filmes"], ["series", "Séries"], ["list", "Minha lista"], ["towatch", "Para assistir"],
-  ["settings", "Configurações"],
+  ["search", "Buscar"], ["settings", "Configurações"],
 ];
 const SETTINGS = SECTIONS.length - 1;
+const SEARCH = SECTIONS.findIndex(([k]) => k === "search");
 const KEYS = {
   ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "ok", " ": "ok",
   Escape: "back", Backspace: "back", l: "y", L: "y", w: "x", W: "x", q: "lb", Q: "lb", e: "rb", E: "rb",
 };
 
 let bp = null;
-const HINTS = `<span><i class="g a">A</i> Selecionar</span><span><i class="g b">B</i> Voltar</span>
-      <span><i class="g y">Y</i> Minha lista</span><span><i class="g x">X</i> Assistido</span>
-      <span><i class="g">≡</i> Sair do Big Picture</span>`;
+const HINTS = `<span data-a="ok"><i class="g a">A</i> Selecionar</span><span data-a="back"><i class="g b">B</i> Voltar</span>
+      <span data-a="y"><i class="g y">Y</i> Minha lista</span><span data-a="x"><i class="g x">X</i> Assistido</span>
+      <span data-a="start"><i class="g">≡</i> Sair do Big Picture</span>`;
+const SEARCH_HINTS = `<span data-a="ok"><i class="g a">A</i> Digitar / abrir</span><span data-a="back"><i class="g b">B</i> Voltar</span>
+      <span data-a="start"><i class="g">≡</i> Sair do Big Picture</span>`;
 
 export const bigPictureOpen = () => !!bp;
 
@@ -27,9 +31,11 @@ export async function openBigPicture({ onSwitchProfile, onWizard, restoreFull = 
     <div class="bp-bg"><div class="bp-layer"></div><div class="bp-layer"></div></div>
     <header class="bp-top">
       <div class="logo"><span class="disc"></span><span>physic<b>flix</b></span></div>
-      <div class="bp-tabs"><span class="bp-key">LB</span><div data-tabs></div><span class="bp-key">RB</span></div>
+      <div class="bp-tabs"><span class="bp-key" data-a="lb">LB</span><div data-tabs></div><span class="bp-key" data-a="rb">RB</span></div>
       <div class="bp-right"><span data-clock></span><img class="bp-me" alt=""></div>
     </header>
+    <div class="bp-search hidden" data-search>${icon("search")}<input placeholder="Buscar títulos e discos" aria-label="Buscar no acervo"
+      autocomplete="off" spellcheck="false"><span class="bp-search-hint"><i class="g a">A</i> teclado na tela</span></div>
     <section class="bp-info" data-info></section>
     <div class="bp-rows" data-rows></div>
     <div class="bp-detail hidden" data-detail></div>
@@ -40,13 +46,21 @@ export async function openBigPicture({ onSwitchProfile, onWizard, restoreFull = 
   document.body.classList.add("bp-open"); // pausa o fundo animado e esconde a tela de trás
   $(".bp-me", root).src = store.profile.avatar;
   bp = { root, section: 0, row: 0, cols: {}, rows: [], detail: null, bgFlip: 0, lastBg: "", onSwitchProfile, onWizard,
-    set: { i: 0, data: null } };
+    set: { i: 0, data: null }, query: "", inSearch: false };
   // como estava a tela cheia antes, para voltar igual ao sair (quem abriu direto no Big Picture passa restoreFull)
   bp.wasFull = restoreFull ?? await native.isFullscreen();
   bp.off = onChange(() => { if (bp.detail) renderDetail(); else if (bp.section === SETTINGS) renderSettings(); else renderRows(); });
   bp.onInput = (e) => handle(e.detail.action);
   bp.onKey = (e) => {
     if (document.querySelector(".overlay")) return; // pop-up por cima: o teclado é dele (campos de texto, Esc)
+    if (e.target === searchInput()) {  // digitando na busca com o teclado físico
+      if (e.key === "Escape" || e.key === "Enter" || e.key === "ArrowDown") {
+        e.preventDefault(); e.stopPropagation();
+        searchInput().blur();
+        if (e.key !== "Escape" && bp.rows.length) { bp.inSearch = false; paintFocus(); } else paintSearch();
+      }
+      return;
+    }
     const a = KEYS[e.key];
     if (!a) return;
     e.preventDefault();
@@ -55,6 +69,9 @@ export async function openBigPicture({ onSwitchProfile, onWizard, restoreFull = 
   };
   window.addEventListener("pf:input", bp.onInput);
   window.addEventListener("keydown", bp.onKey, true);
+  bindMouse(root);
+  searchInput().addEventListener("input", () => { bp.query = searchInput().value.trim().toLowerCase(); bp.row = 0; bp.cols = {}; renderRows(); });
+  searchInput().addEventListener("focus", () => { bp.inSearch = true; paintSearch(); });
   bp.clock = setInterval(tick, 15000);
   tick();
   native.setFullscreen(true);
@@ -105,6 +122,11 @@ function buildRows() {
       ["Filmes", sortTitles(T.filter((t) => t.kind === "movie"), "az")],
     ].filter(([, l]) => l.length).map(([title, items]) => ({ title, items }));
   }
+  if (key === "search") {
+    if (!bp.query) return [];
+    const found = sortTitles(T.filter((t) => t.search.includes(bp.query)), "az");
+    return chunk(found, 7).map((items, i) => ({ title: i === 0 ? `${found.length} resultado${found.length === 1 ? "" : "s"}` : "", items }));
+  }
   const pred = { movies: (t) => t.kind === "movie", series: (t) => t.kind === "series", list: (t) => t.user.in_list, towatch: (t) => t.user.to_watch }[key];
   const items = sortTitles(T.filter(pred), "az");
   return chunk(items, 7).map((items, i) => ({ title: i === 0 ? SECTIONS[bp.section][1] : "", items }));
@@ -112,7 +134,7 @@ function buildRows() {
 
 // ---------------------------------------------------------------- render --
 function renderTabs() {
-  $("[data-tabs]", bp.root).innerHTML = SECTIONS.map(([, l], i) => `<span class="${i === bp.section ? "on" : ""}">${l}</span>`).join("");
+  $("[data-tabs]", bp.root).innerHTML = SECTIONS.map(([, l], i) => `<span data-tab="${i}" class="${i === bp.section ? "on" : ""}">${l}</span>`).join("");
 }
 
 function renderRows() {
@@ -120,8 +142,11 @@ function renderRows() {
   bp.row = Math.min(bp.row, Math.max(0, bp.rows.length - 1));
   const box = $("[data-rows]", bp.root);
   if (!bp.rows.length) {
-    box.innerHTML = `<div class="bp-empty">Nada nesta seção ainda.</div>`;
+    const msg = bp.section !== SEARCH ? "Nada nesta seção ainda." : bp.query ? `Nada encontrado para “${esc(bp.query)}”.` : "Digite para buscar no acervo.";
+    box.innerHTML = `<div class="bp-empty">${msg}</div>`;
+    box.style.transform = "";
     $("[data-info]", bp.root).innerHTML = "";
+    if (bp.section === SEARCH) { bp.inSearch = true; paintSearch(); }
     return;
   }
   box.innerHTML = bp.rows.map((r, ri) => `<div class="bp-row" data-r="${ri}">
@@ -141,6 +166,20 @@ function current() {
   return r.items[c];
 }
 
+function searchInput() { return $("[data-search] input", bp.root); }
+
+// na aba Buscar, o campo de busca fica "acima" da primeira fileira
+function paintSearch() {
+  if (!bp) return;
+  const on = bp.section === SEARCH;
+  bp.root.classList.toggle("searching", on);
+  const bar = $("[data-search]", bp.root);
+  bar.classList.toggle("hidden", !on);
+  bar.classList.toggle("on", on && bp.inSearch);
+  $$(".bp-card.on", bp.root).forEach((c) => { if (on && bp.inSearch) c.classList.remove("on"); });
+  $(".bp-hints", bp.root).innerHTML = on ? SEARCH_HINTS : bp.section === SETTINGS ? $(".bp-hints", bp.root).innerHTML : HINTS;
+}
+
 function paintFocus() {
   const box = $("[data-rows]", bp.root);
   $$(".bp-card.on", box).forEach((c) => c.classList.remove("on"));
@@ -156,7 +195,8 @@ function paintFocus() {
   const rowEl = $(`.bp-row[data-r="${bp.row}"]`, box);
   if (rowEl) box.style.transform = `translateY(${-rowEl.offsetTop}px)`;
   const t = current();
-  paintInfo(t);
+  paintInfo(bp.section === SEARCH && bp.inSearch ? null : t);
+  if (bp.section === SEARCH) paintSearch();
 }
 
 function setBg(url) {
@@ -234,7 +274,7 @@ function renderDetail() {
       return `<div class="bp-item ${on}">${icon("star")}<span>Sua nota</span><span class="bp-stars">${[1, 2, 3, 4, 5].map((n) =>
         `<i class="${r >= n ? "full" : r >= n - 0.5 ? "half" : ""}">${icon("star")}</i>`).join("")}</span><small>◀ ▶</small></div>`;
     }
-    if (it.kind === "season") return `<div class="bp-item ${on}">${icon("disc")}<span>${esc(seasonName(t, D.season))}</span><small>◀ ${it.keys.indexOf(D.season) + 1}/${it.keys.length} ▶</small></div>`;
+    if (it.kind === "season") return `<div class="bp-item ${on}">${icon("disc")}<span>${esc(seasonName(t, D.season))}</span><small><b class="bp-arrow" data-arrow="left">◀</b> ${it.keys.indexOf(D.season) + 1}/${it.keys.length} <b class="bp-arrow" data-arrow="right">▶</b></small></div>`;
     if (it.kind === "disc") {
       const d = it.d;
       const eps = d.episode_count ? `${d.user.watched_episodes.length}/${d.episode_count} episódios` : "";
@@ -301,7 +341,7 @@ async function detailAction(a) {
 
 // ---------------------------------------------------------------- entrada --
 function handle(a) {
-  if (!bp) return;
+  if (!bp || keyboardOpen()) return;
   if (document.querySelector(".overlay")) return; // um modal comum está por cima
   if (a === "start" || a === "select") return closeBigPicture();
   if (bp.detail) return detailAction(a);
@@ -313,6 +353,13 @@ function handle(a) {
     return;
   }
   if (bp.section === SETTINGS) return settingsAction(a);
+  if (bp.section === SEARCH && (bp.inSearch || !r)) {
+    if (a === "ok") return openKeyboard(searchInput(), { title: "Buscar no acervo" });
+    if (a === "down" && r) { bp.inSearch = false; return paintFocus(); }
+    if (a === "back") { bp.section = 0; bp.inSearch = false; renderTabs(); return showSection(); }
+    return;
+  }
+  if (bp.section === SEARCH && a === "up" && bp.row === 0) { bp.inSearch = true; return paintFocus(); }
   if (a === "back") return closeBigPicture();
   if (!r) return;
   const c = bp.cols[bp.row] || 0;
@@ -326,16 +373,82 @@ function handle(a) {
   paintFocus();
 }
 
+// ------------------------------------------------------------------ mouse --
+// Tudo que o controle faz também dá para fazer com o mouse: abas, cartões, itens, dicas do rodapé,
+// rodinha para subir/descer e botão direito para voltar.
+function bindMouse(root) {
+  root.addEventListener("click", (e) => {
+    if (!bp || keyboardOpen()) return;
+    const hint = e.target.closest("[data-a]");
+    if (hint) return handle(hint.dataset.a);
+    const tab = e.target.closest("[data-tab]");
+    if (tab) {
+      if (bp.detail) closeDetail();
+      bp.section = +tab.dataset.tab; bp.row = 0; bp.cols = {};
+      renderTabs(); return showSection();
+    }
+    if (e.target.closest("[data-search]")) { bp.inSearch = true; paintSearch(); return; }
+    const card = e.target.closest(".bp-card");
+    if (card && !bp.detail) {
+      bp.row = +card.closest(".bp-row").dataset.r;
+      bp.cols[bp.row] = +card.dataset.c;
+      bp.inSearch = false;
+      paintFocus();
+      const t = current();
+      return t && openDetail(t);
+    }
+    const item = e.target.closest(".bp-item");
+    if (!item) return;
+    const list = [...item.parentElement.querySelectorAll(".bp-item")];
+    const i = list.indexOf(item);
+    if (bp.detail && item.closest("[data-detail]")) {
+      bp.detail.i = i;
+      const it = bp.detail.items[i];
+      const star = e.target.closest(".bp-stars i");
+      if (it?.kind === "rating" && star) {
+        const t = byId(bp.detail.id);
+        const n = [...star.parentElement.children].indexOf(star) + 1;
+        const v = t.user.rating === n ? null : n;
+        return must("title_flags", store.profile.id, t.id, { rating: v }).then(refresh).catch(fail);
+      }
+      const arrow = e.target.closest("[data-arrow]");
+      if (arrow) return detailAction(arrow.dataset.arrow);
+      if (it?.kind === "season") return detailAction("right");
+      return detailAction("ok");
+    }
+    if (bp.section === SETTINGS && item.closest("[data-settings]")) {
+      bp.set.i = i;
+      renderSettings();
+      return settingsAction("ok");
+    }
+  });
+  root.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!keyboardOpen()) handle("back"); });
+  let wheelAt = 0;
+  root.addEventListener("wheel", (e) => {
+    if (!bp || document.querySelector(".overlay")) return;
+    if (bp.detail || bp.section === SETTINGS) return; // listas comuns: a rodinha rola normalmente
+    e.preventDefault();
+    const now = performance.now();
+    if (now - wheelAt < 220) return;
+    wheelAt = now;
+    const horiz = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
+    const d = horiz ? (e.deltaX || e.deltaY) : e.deltaY;
+    handle(horiz ? (d > 0 ? "right" : "left") : (d > 0 ? "down" : "up"));
+  }, { passive: false });
+}
+
 // ------------------------------------------------------------ configurações --
 // Tudo dá para fazer com o controle: ↑↓ escolhe, A ativa, ◀ ▶ liga/desliga.
 function showSection() {
   const on = bp.section === SETTINGS;
   bp.root.classList.toggle("settings", on);
   $(".bp-hints", bp.root).innerHTML = on
-    ? `<span><i class="g a">A</i> Escolher</span><span><i class="g wide">◀ ▶</i> Liga/desliga</span><span><i class="g b">B</i> Voltar</span><span><i class="g">≡</i> Sair do Big Picture</span>`
+    ? `<span data-a="ok"><i class="g a">A</i> Escolher</span><span><i class="g wide">◀ ▶</i> Liga/desliga</span><span data-a="back"><i class="g b">B</i> Voltar</span><span data-a="start"><i class="g">≡</i> Sair do Big Picture</span>`
     : HINTS;
   $("[data-settings]", bp.root).classList.toggle("hidden", !on);
   clearInterval(bp.set.poll);
+  bp.inSearch = bp.section === SEARCH;
+  paintSearch();
   if (!on) return renderRows();
   bp.set.i = 0;
   loadSettings(true);
